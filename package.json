@@ -1,0 +1,27 @@
+{
+  "name": "coc-map",
+  "version": "2.0.0",
+  "private": true,
+  "description": "CoC 7e 场景制图与大地图工坊 — 室内平面图 / 城镇大地图 / 原图二改 / COC小工具联动",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5178",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4178",
+    "test": "vitest run",
+    "sync:tool": "node scripts/sync-to-coc-tool.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^2.1.8"
+  }
+}
