@@ -58,23 +58,21 @@
 
 ---
 
-## 快速开始
+## 快速开始（免安装 · 无需 Node.js）
 
-### 环境要求
-- Node.js 20+（推荐 Node 24）
+普通用户与守密人（KP）**完全不需要安装 Node.js 或配置任何环境**，以下 3 种方式任选其一即可零门槛使用：
 
-### Windows 一键启动
-直接双击项目根目录的 **`启动地图编辑器.bat`**，会自动拉起本地服务并在就绪后打开浏览器。
+### 方式 1：在线网页版（推荐 · 点开即用）
+- 直接访问 GitHub Pages 在线版：**https://mortal-two.github.io/COC-MAP/**
+- 纯前端本地运行，所有地图工程与图片仅保存在你自己的浏览器（IndexedDB）中，不上传任何服务器。
 
-### 命令行开发、构建与合体同步
-```bash
-npm install        # 首次安装依赖
-npm run dev        # 本地开发模式（默认 http://127.0.0.1:5178）
-npm test           # 运行核心引擎与桥接单元测试（Vitest）
-npm run build      # TypeScript 类型检查 + 生产构建（输出到 dist/）
-npm run sync:tool  # 构建并同步静态包到 coc小工具 内置的 map-studio 目录
-npm run preview    # 预览生产构建产物
-```
+### 方式 2：单文件离线便携版（无需联网 · 跨平台）
+- 前往本仓库 [Releases 页面](https://github.com/mortal-two/COC-MAP/releases/latest) 下载 **`COC-MAP-便携版.html`**（仅此一个文件，已内嵌全部代码与 62 张手绘水彩贴图）。
+- 无需安装、无需联网、无 `.exe` 杀软误报，**直接双击用 Chrome / Edge / Firefox / Safari 打开**即可画图、导出 2× 双版本高清 PNG，也能直推本机运行中的 `COC 小工具`。
+
+### 方式 3：通过 `COC 小工具` 桌面端一键打开（免配置联动）
+- 安装运行 `COC 小工具` 后，进入 **守密人 KP → 地图** 标签，直接点击右上角 **「🎨 制图工坊」**。
+- 会自动通过小工具内置服务在浏览器打开制图工坊并自动识别当前端口，画完点 **「直推小工具」** 即可把底图、隐藏密室开关与互动标记送回跑团桌面。
 
 ---
 
@@ -118,7 +116,10 @@ COC-MAP/
 ├── public/
 │   └── sprites/                      # 62 张 1920s 手绘水彩透明 PNG 俯视贴图
 ├── scripts/
+│   ├── build-portable.mjs            # 打包单文件离线便携版（COC-MAP-便携版.html）
 │   └── sync-to-coc-tool.mjs          # 一键构建并同步静态包到 coc小工具
+├── .github/workflows/
+│   └── deploy.yml                    # 自动部署 GitHub Pages 与发布便携版 Release
 └── src/
     ├── main.tsx / App.tsx / styles.css
     ├── model/
@@ -140,4 +141,25 @@ COC-MAP/
     ├── components/                   # TopBar / ToolDock / AssetDrawer / MapCanvas / Inspector / BridgeModal / HelpModal
     └── tests/
         └── engine.test.ts            # Vitest 核心引擎单元测试
+```
+
+---
+
+## 开发者本地开发与构建
+
+> 以下步骤**仅二次开发或自行打包源码时需要**，普通使用请直接参考顶部「快速开始（免安装）」章节。
+
+### 开发环境要求
+- Node.js 20+（推荐 Node 24）
+- （可选）Python 3 + `pillow`：打包离线便携版时用于将 62 张贴图自动压缩为高画质透明 WebP（未安装时会自动回退内嵌原始 PNG）
+
+### 常用开发命令
+```bash
+npm install           # 首次安装依赖
+npm run dev           # 本地开发模式（默认 http://127.0.0.1:5178，Windows 也可双击 启动地图编辑器.bat）
+npm test              # 运行核心引擎与桥接单元测试（Vitest）
+npm run build         # TypeScript 类型检查 + 网站生产构建（输出到 dist/）
+npm run build:portable # 打包单文件离线便携版（输出到 release/COC-MAP-便携版.html）
+npm run sync:tool     # 构建并同步静态包到 coc小工具 内置的 map-studio 目录
+npm run preview       # 预览生产构建产物
 ```

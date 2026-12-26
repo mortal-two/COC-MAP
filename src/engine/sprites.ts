@@ -27,15 +27,20 @@ export function getSpriteImage(symbolId: string): HTMLImageElement | null {
     return existing.complete && existing.naturalWidth > 0 ? existing : null;
   }
 
+  const embedded = (
+    globalThis as { __COC_MAP_EMBEDDED_SPRITES__?: Record<string, string> }
+  ).__COC_MAP_EMBEDDED_SPRITES__;
+  const src = embedded?.[symbolId] || `./sprites/${symbolId}.png`;
+
   const im = new Image();
   im.decoding = 'async';
   im.onload = () => notifyLoaded();
   im.onerror = () => {
     spriteCache.set(symbolId, 'error');
   };
-  im.src = `./sprites/${symbolId}.png`;
+  im.src = src;
   spriteCache.set(symbolId, im);
-  return null;
+  return im.complete && im.naturalWidth > 0 ? im : null;
 }
 
 /** Pre-warm commonly visible sprites */
