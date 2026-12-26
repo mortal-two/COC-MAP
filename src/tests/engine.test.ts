@@ -14,6 +14,7 @@ import {
 import { extractSyncablePins } from '../bridge/cocToolBridge';
 import { getCatalogForMode } from '../model/catalog';
 import { computeSecretGroupBounds, listSecretGroups } from '../engine/renderer';
+import { cutoutPixels, detectBorderColor } from '../engine/cutout';
 import { RoomRect, WallSegment } from '../model/types';
 
 describe('COC-MAP 2.0 core engine', () => {
@@ -177,5 +178,52 @@ describe('COC-MAP 2.0 core engine', () => {
     const boxHits = selectEntitiesInBox(indoor.floors[0], 640, 120, 960, 440);
     expect(boxHits.length).toBeGreaterThan(2);
     expect(boxHits.some((r) => r.id === 'ob_desk')).toBe(true);
+  });
+
+  it('auto-detects solid border color, removes outer background, respects inner-hole option, and computes tight crop', () => {
+    // Build a 16x16 white-background image with a dark brown 8x8 hollow frame (4..11) and white interior (6..9)
+    const W = 16;
+    const H = 16;
+    const makeBuf = () => {
+      const data = new Uint8ClampedArray(W * H * 4);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4;
+          const inOuter = x >= 4 && x <= 11 && y >= 4 && y <= 11;
+          const inHole = x >= 6 && x <= 9 && y >= 6 && y <= 9;
+          if (inOuter && !inHole) {
+            data[i] = 90;
+            data[i + 1] = 55;
+            data[i + 2] = 30;
+            data[i + 3] = 255;
+          } else {
+            data[i] = 252;
+            data[i + 1] = 252;
+            data[i + 2] = 250;
+            data[i + 3] = 255;
+          }
+        }
+      }
+      return data;
+    };
+
+    const buf1 = makeBuf();
+    const bg = detectBorderColor(buf1, W, H);
+    expect(bg[0]).toBeGreaterThan(245);
+    expect(bg[1]).toBeGreaterThan(245);
+
+    // Default: outer white removed, enclosed white hole preserved
+    const r1 = cutoutPixels(buf1, W, H, { tolerance: 30, removeInnerHoles: false, softEdge: false, crop: true });
+    expect(buf1[3]).toBe(0); // corner (0,0) transparent
+    expect(buf1[(4 * W + 4) * 4 + 3]).toBe(255); // frame pixel opaque
+    expect(buf1[(7 * W + 7) * 4 + 3]).toBe(255); // enclosed hole kept when removeInnerHoles=false
+    expect(r1.cropRect.w).toBeLessThan(W);
+    expect(r1.cropRect.h).toBeLessThan(H);
+
+    // With removeInnerHoles=true: enclosed white hole also cleared
+    const buf2 = makeBuf();
+    cutoutPixels(buf2, W, H, { tolerance: 30, removeInnerHoles: true, softEdge: false, crop: true });
+    expect(buf2[(7 * W + 7) * 4 + 3]).toBe(0);
+    expect(buf2[(4 * W + 4) * 4 + 3]).toBe(255);
   });
 });

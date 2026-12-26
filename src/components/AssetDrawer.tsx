@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ImagePlus, Search, Trash2, Upload } from 'lucide-react';
+import { ImagePlus, Search, Trash2, Upload, Wand2 } from 'lucide-react';
 import { CatalogItem, getCatalogForMode } from '../model/catalog';
 import { MapMode, MapThemeId, StoredAsset, ToolId } from '../model/types';
 import { THEMES } from '../model/themes';
@@ -15,6 +15,7 @@ interface AssetDrawerProps {
   onSelectSymbol: (symbolId: string) => void;
   onSelectCustomAsset: (assetId: string) => void;
   onImportFiles: (files: FileList | File[], kind: 'prop' | 'underlay') => void;
+  onCutoutAsset: (assetId: string) => void;
   onDeleteAsset: (assetId: string) => void;
 }
 
@@ -70,6 +71,7 @@ export const AssetDrawer: React.FC<AssetDrawerProps> = ({
   onSelectSymbol,
   onSelectCustomAsset,
   onImportFiles,
+  onCutoutAsset,
   onDeleteAsset
 }) => {
   const [query, setQuery] = useState('');
@@ -214,6 +216,13 @@ export const AssetDrawer: React.FC<AssetDrawerProps> = ({
               <button className="asset-card-main" onClick={() => onSelectCustomAsset(a.id)}>
                 <img src={a.dataUrl} alt={a.name} className="asset-thumb-img" />
                 <span className="asset-name">{a.name}</span>
+              </button>
+              <button
+                className="asset-wand"
+                title="一键自动去底色（将纯色背景抠成透明）"
+                onClick={() => onCutoutAsset(a.id)}
+              >
+                <Wand2 size={11} />
               </button>
               <button
                 className="asset-del"

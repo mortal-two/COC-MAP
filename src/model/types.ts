@@ -215,6 +215,9 @@ export interface StoredAsset {
   dataUrl: string;
   width: number;
   height: number;
+  originalDataUrl?: string;
+  originalWidth?: number;
+  originalHeight?: number;
   createdAt: number;
 }
 

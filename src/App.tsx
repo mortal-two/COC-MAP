@@ -6,6 +6,7 @@ import { AssetDrawer } from './components/AssetDrawer';
 import { MapCanvas } from './components/MapCanvas';
 import { Inspector } from './components/Inspector';
 import { BridgeModal } from './components/BridgeModal';
+import { CutoutModal } from './components/CutoutModal';
 import { HelpModal } from './components/HelpModal';
 import { listSecretGroups, renderToPngDataUrl } from './engine/renderer';
 import { preloadSprites } from './engine/sprites';
@@ -16,6 +17,7 @@ export const App: React.FC = () => {
   const store = useEditorStore();
   const [bridgeOpen, setBridgeOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [cutoutAssetId, setCutoutAssetId] = useState<string | null>(null);
   const [plPreview, setPlPreview] = useState(false);
 
   useEffect(() => {
@@ -224,6 +226,7 @@ export const App: React.FC = () => {
                 setTool('object');
               }}
               onImportFiles={(files, kind) => void store.importAssetFiles(files, kind)}
+              onCutoutAsset={(id) => setCutoutAssetId(id)}
               onDeleteAsset={(id) => void store.removeAsset(id)}
             />
           </>
@@ -277,6 +280,14 @@ export const App: React.FC = () => {
           assets={assets}
           onClose={() => setBridgeOpen(false)}
           onSuccess={(msg) => notify(msg)}
+        />
+      )}
+
+      {cutoutAssetId && assets[cutoutAssetId] && (
+        <CutoutModal
+          asset={assets[cutoutAssetId]}
+          onClose={() => setCutoutAssetId(null)}
+          onApply={(updated) => void store.updateAsset(updated)}
         />
       )}
 

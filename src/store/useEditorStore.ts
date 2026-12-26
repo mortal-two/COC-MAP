@@ -423,10 +423,39 @@ export function useEditorStore() {
       } else if (firstAsset) {
         setToolOpts((prev) => ({ ...prev, customAssetId: firstAsset!.id }));
         setTool('object');
-        notify(`已导入 ${list.length} 张自定义素材到素材库`);
+        notify(`已导入 ${list.length} 张自定义素材（带纯色底可点卡片 🪄 一键抠透明）`);
       }
     },
     [commitFloor, notify]
+  );
+
+  const updateAsset = useCallback(
+    async (updated: StoredAsset) => {
+      await saveAsset(updated);
+      setAssets((prev) => ({ ...prev, [updated.id]: updated }));
+      // Keep aspect ratio of existing canvas objects that reference this asset
+      if (updated.width > 0 && updated.height > 0) {
+        const ratio = updated.width / updated.height;
+        commitProject((p) => {
+          for (const f of p.floors) {
+            for (const o of f.objects) {
+              if (o.kind === 'image' && o.assetId === updated.id) {
+                const maxSide = Math.max(o.w, o.h);
+                if (ratio >= 1) {
+                  o.w = Math.round(maxSide);
+                  o.h = Math.max(16, Math.round(maxSide / ratio));
+                } else {
+                  o.h = Math.round(maxSide);
+                  o.w = Math.max(16, Math.round(maxSide * ratio));
+                }
+              }
+            }
+          }
+        }, false);
+      }
+      notify(updated.originalDataUrl ? `已为「${updated.name}」自动去底色` : `已还原「${updated.name}」原图`);
+    },
+    [commitProject, notify]
   );
 
   const removeAsset = useCallback(
@@ -531,6 +560,7 @@ export function useEditorStore() {
     duplicateSelection,
     reorderSelection,
     importAssetFiles,
+    updateAsset,
     removeAsset,
     exportProjectsJson,
     importProjectsJson
