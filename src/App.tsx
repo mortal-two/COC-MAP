@@ -7,6 +7,7 @@ import { MapCanvas } from './components/MapCanvas';
 import { Inspector } from './components/Inspector';
 import { BridgeModal } from './components/BridgeModal';
 import { CutoutModal } from './components/CutoutModal';
+import { ScenarioImportModal } from './components/ScenarioImportModal';
 import { HelpModal } from './components/HelpModal';
 import { listSecretGroups, renderToPngDataUrl } from './engine/renderer';
 import { preloadSprites } from './engine/sprites';
@@ -16,6 +17,7 @@ import { ToolId } from './model/types';
 export const App: React.FC = () => {
   const store = useEditorStore();
   const [bridgeOpen, setBridgeOpen] = useState(false);
+  const [scenarioImportOpen, setScenarioImportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [cutoutAssetId, setCutoutAssetId] = useState<string | null>(null);
   const [plPreview, setPlPreview] = useState(false);
@@ -205,6 +207,8 @@ export const App: React.FC = () => {
         plPreview={plPreview}
         secretCount={listSecretGroups(floor).length}
         onTogglePlPreview={() => setPlPreview((v) => !v)}
+        pluginHost={store.pluginHost}
+        onOpenScenarioImport={() => setScenarioImportOpen(true)}
       />
 
       <div className="workspace">
@@ -288,6 +292,14 @@ export const App: React.FC = () => {
           asset={assets[cutoutAssetId]}
           onClose={() => setCutoutAssetId(null)}
           onApply={(updated) => void store.updateAsset(updated)}
+        />
+      )}
+
+      {scenarioImportOpen && store.pluginHost && (
+        <ScenarioImportModal
+          pluginHost={store.pluginHost}
+          onClose={() => setScenarioImportOpen(false)}
+          onCreateDraft={(draft) => store.addDraftProject(draft)}
         />
       )}
 

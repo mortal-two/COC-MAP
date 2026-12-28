@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { MapMode, MapProject, MapThemeId } from '../model/types';
 import { THEME_LIST, THEMES } from '../model/themes';
+import { PluginHostInfo } from '../bridge/pluginHost';
 
 interface TopBarProps {
   projects: MapProject[];
@@ -55,6 +56,8 @@ interface TopBarProps {
   plPreview: boolean;
   secretCount: number;
   onTogglePlPreview: () => void;
+  pluginHost?: PluginHostInfo | null;
+  onOpenScenarioImport?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -87,7 +90,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenHelp,
   plPreview,
   secretCount,
-  onTogglePlPreview
+  onTogglePlPreview,
+  pluginHost,
+  onOpenScenarioImport
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const [openMenu, setOpenMenu] = useState<'projects' | 'theme' | 'file' | null>(null);
@@ -388,6 +393,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               {plPreview ? '👁 当前：PL 初始视角' : `🔒 KP 视角${secretCount ? ` (${secretCount}隐)` : ''}`}
             </button>
+
+            {pluginHost && onOpenScenarioImport && (
+              <button
+                className="btn ghost sm"
+                onClick={onOpenScenarioImport}
+                title={`已接入宿主 ${pluginHost.hostName} v${pluginHost.hostVersion}（地图已自动同步至宿主硬盘云库）· 点击从当前团本一键生成大地图草稿`}
+              >
+                🧩 从团本生图
+              </button>
+            )}
 
             <button className="btn primary sm" onClick={onOpenBridge} title="直推到 COC 小工具 KP 端">
               <Send size={14} /> 直推小工具

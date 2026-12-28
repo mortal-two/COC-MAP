@@ -1,4 +1,13 @@
 import { ExportBundle, MapProject, StoredAsset, uid } from '../model/types';
+import {
+  isPluginHostActive,
+  vaultDeleteAsset,
+  vaultDeleteProject,
+  vaultLoadAssets,
+  vaultLoadProjects,
+  vaultSaveAsset,
+  vaultSaveProject
+} from '../bridge/pluginHost';
 
 const DB_NAME = 'coc_map_studio_v2';
 const DB_VERSION = 1;
@@ -65,29 +74,70 @@ async function deleteFromStore(storeName: string, id: string): Promise<void> {
 }
 
 export async function loadAllProjects(): Promise<MapProject[]> {
-  const list = await getAllFromStore<MapProject>(STORE_PROJECTS);
-  return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const local = await getAllFromStore<MapProject>(STORE_PROJECTS);
+  const remote = isPluginHostActive() ? await vaultLoadProjects() : null;
+  if (!remote) {
+    return local.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+  const merged = new Map<string, MapProject>();
+  for (const p of local) merged.set(p.id, p);
+  for (const p of remote) {
+    const prev = merged.get(p.id);
+    if (!prev || (p.updatedAt || 0) >= (prev.updatedAt || 0)) {
+      merged.set(p.id, p);
+      void putInStore(STORE_PROJECTS, p);
+    }
+  }
+  // Backfill any newer local-only projects to host disk vault
+  const remoteMap = new Map(remote.map((p) => [p.id, p]));
+  for (const p of merged.values()) {
+    const r = remoteMap.get(p.id);
+    if (!r || (p.updatedAt || 0) > (r.updatedAt || 0)) {
+      void vaultSaveProject(p);
+    }
+  }
+  return Array.from(merged.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
 export async function saveProject(project: MapProject): Promise<void> {
   await putInStore(STORE_PROJECTS, project);
+  void vaultSaveProject(project);
 }
 
 export async function deleteProject(id: string): Promise<void> {
   await deleteFromStore(STORE_PROJECTS, id);
+  void vaultDeleteProject(id);
 }
 
 export async function loadAllAssets(): Promise<StoredAsset[]> {
-  const list = await getAllFromStore<StoredAsset>(STORE_ASSETS);
-  return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const local = await getAllFromStore<StoredAsset>(STORE_ASSETS);
+  const remote = isPluginHostActive() ? await vaultLoadAssets() : null;
+  if (!remote) {
+    return local.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+  const merged = new Map<string, StoredAsset>();
+  for (const a of local) merged.set(a.id, a);
+  for (const a of remote) {
+    if (!merged.has(a.id)) {
+      merged.set(a.id, a);
+      void putInStore(STORE_ASSETS, a);
+    }
+  }
+  const remoteIds = new Set(remote.map((a) => a.id));
+  for (const a of merged.values()) {
+    if (!remoteIds.has(a.id)) void vaultSaveAsset(a);
+  }
+  return Array.from(merged.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
 export async function saveAsset(asset: StoredAsset): Promise<void> {
   await putInStore(STORE_ASSETS, asset);
+  void vaultSaveAsset(asset);
 }
 
 export async function deleteAsset(id: string): Promise<void> {
   await deleteFromStore(STORE_ASSETS, id);
+  void vaultDeleteAsset(id);
 }
 
 export function compressImageFile(

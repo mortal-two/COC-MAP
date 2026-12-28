@@ -15,6 +15,7 @@ import { extractSyncablePins } from '../bridge/cocToolBridge';
 import { getCatalogForMode } from '../model/catalog';
 import { computeSecretGroupBounds, listSecretGroups } from '../engine/renderer';
 import { cutoutPixels, detectBorderColor } from '../engine/cutout';
+import { generateOverworldDraftFromScenario, matchOverworldSymbolForLocation } from '../bridge/pluginHost';
 import { RoomRect, WallSegment } from '../model/types';
 
 describe('COC-MAP 2.0 core engine', () => {
@@ -225,5 +226,50 @@ describe('COC-MAP 2.0 core engine', () => {
     cutoutPixels(buf2, W, H, { tolerance: 30, removeInnerHoles: true, softEdge: false, crop: true });
     expect(buf2[(7 * W + 7) * 4 + 3]).toBe(0);
     expect(buf2[(4 * W + 4) * 4 + 3]).toBe(255);
+  });
+
+  it('matches scenario location names to 1920s sprites and auto-tags unrevealed places as secret areas', () => {
+    expect(matchOverworldSymbolForLocation('沉思礼拜堂')).toBe('ow_church');
+    expect(matchOverworldSymbolForLocation('米斯卡托尼克大学图书馆')).toBe('ow_library');
+    expect(matchOverworldSymbolForLocation('罗克斯伯里疗养院')).toBe('ow_hospital');
+    expect(matchOverworldSymbolForLocation('因斯茅斯灯塔')).toBe('ow_lighthouse');
+    expect(matchOverworldSymbolForLocation('未知异界入口')).toBe('poi_node');
+
+    const draft = generateOverworldDraftFromScenario(
+      {
+        ok: true,
+        room: '阿卡姆夜话',
+        rooms: [{ room: '阿卡姆夜话', players: 3, hasPassword: false }],
+        title: '鬼屋奇谈',
+        locations: [
+          { id: 'l1', name: '中央图书馆', parent: null, desc: '查旧报纸', revealed: true, hasMap: false },
+          { id: 'l2', name: '深潜者神殿', parent: null, desc: '海下秘密祭坛', revealed: false, hasMap: false }
+        ],
+        clues: [
+          { id: 'c1', title: '泛黄剪报', revealed: true },
+          { id: 'c2', title: '密室钥匙', revealed: false }
+        ],
+        npcs: []
+      },
+      {
+        theme: 'autumn',
+        markUnrevealedAsSecret: true,
+        addRoadsAndTrees: true,
+        includeClues: true
+      }
+    );
+
+    expect(draft.mode).toBe('overworld');
+    expect(draft.theme).toBe('autumn');
+    const fl = draft.floors[0];
+    const lib = fl.objects.find((o) => o.label === '中央图书馆');
+    const temple = fl.objects.find((o) => o.label === '深潜者神殿');
+    expect(lib?.symbolId).toBe('ow_library');
+    expect(lib?.secretGroup).toBeUndefined();
+    expect(temple?.symbolId).toBe('ow_church');
+    expect(temple?.secretGroup).toBe('深潜者神殿');
+    expect(fl.paths.length).toBeGreaterThanOrEqual(2);
+    const secClue = fl.objects.find((o) => o.label === '密室钥匙');
+    expect(secClue?.secretGroup).toContain('密室钥匙');
   });
 });

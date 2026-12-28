@@ -1,0 +1,10 @@
+{
+  "id": "coc-map",
+  "name": "COC-MAP 场景制图工坊",
+  "version": "2.1.0",
+  "description": "克苏鲁室内多楼层平面图与城镇大地图工坊（接入宿主后自动启用硬盘持久化云库、读取团本一键生成地图草稿与免配置直推）",
+  "requiresHost": "LAN-coc-tool",
+  "minHostVersion": "1.2.0",
+  "roles": ["kp"],
+  "entry": "plugin/index.mjs"
+}

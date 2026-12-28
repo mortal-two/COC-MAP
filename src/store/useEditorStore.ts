@@ -23,6 +23,7 @@ import {
   saveAsset,
   saveProject
 } from '../storage/db';
+import { detectPluginHost, PluginHostInfo } from '../bridge/pluginHost';
 
 export interface ToolOptions {
   floorMaterial: FloorMaterial;
@@ -88,6 +89,7 @@ export function useEditorStore() {
   const [selections, setSelections] = useState<SelectionRef[]>([]);
   const [aligningUnderlay, setAligningUnderlay] = useState(false);
   const [presenting, setPresenting] = useState(false);
+  const [pluginHost, setPluginHost] = useState<PluginHostInfo | null>(null);
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const undoStackRef = useRef<MapProject[]>([]);
@@ -109,10 +111,13 @@ export function useEditorStore() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Hydrate from IndexedDB on mount
+  // Detect optional LAN-coc-tool plugin host, then hydrate from IndexedDB (+ host disk vault when in plugin mode)
   useEffect(() => {
     let alive = true;
     (async () => {
+      const hostInfo = await detectPluginHost();
+      if (!alive) return;
+      if (hostInfo) setPluginHost(hostInfo);
       const [loadedProjects, loadedAssets] = await Promise.all([loadAllProjects(), loadAllAssets()]);
       if (!alive) return;
       if (loadedProjects.length > 0) {
@@ -247,6 +252,22 @@ export function useEditorStore() {
     void saveProject(copy);
     notify('已加载「鬼屋模组 · 绿野城镇大地图」示例');
   }, [notify]);
+
+  const addDraftProject = useCallback(
+    (draft: MapProject) => {
+      setProjects((prev) => [draft, ...prev]);
+      setActiveProjectId(draft.id);
+      setSelections([]);
+      setAligningUnderlay(false);
+      setTool('select');
+      undoStackRef.current = [];
+      redoStackRef.current = [];
+      bumpHistory((n) => n + 1);
+      void saveProject(draft);
+      notify(`已根据团本生成可编辑大地图「${draft.name}」`);
+    },
+    [notify]
+  );
 
   const removeProject = useCallback(
     (id: string) => {
@@ -542,6 +563,7 @@ export function useEditorStore() {
     setAligningUnderlay,
     presenting,
     setPresenting,
+    pluginHost,
     toast,
     notify,
     canUndo: undoStackRef.current.length > 0,
@@ -553,6 +575,7 @@ export function useEditorStore() {
     switchProject,
     createNewProject,
     loadSampleTownMap,
+    addDraftProject,
     removeProject,
     addFloor,
     removeFloor,

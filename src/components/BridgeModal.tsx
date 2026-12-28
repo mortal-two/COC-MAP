@@ -23,7 +23,8 @@ const detectDefaultBaseUrl = (): string => {
   if (
     typeof window !== 'undefined' &&
     window.location.protocol.startsWith('http') &&
-    window.location.pathname.startsWith('/map-studio')
+    (window.location.pathname.startsWith('/map-studio') ||
+      window.location.pathname.startsWith('/plugins/coc-map'))
   ) {
     return window.location.origin;
   }
