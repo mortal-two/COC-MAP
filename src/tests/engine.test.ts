@@ -16,7 +16,7 @@ import {
   snapPoint,
   translateEntity
 } from '../engine/geometry';
-import { extractOverworldLandmarks, extractSyncablePins } from '../bridge/cocToolBridge';
+import { extractOverworldLandmarks, extractSnapZones, extractSyncablePins } from '../bridge/cocToolBridge';
 import { buildZipArchive } from '../engine/zip';
 import { getCatalogForMode } from '../model/catalog';
 import { computeSecretGroupBounds, listSecretGroups } from '../engine/renderer';
@@ -392,5 +392,26 @@ describe('COC-MAP 2.0 core engine', () => {
     expect(zip[zip.length - 21]).toBe(0x4b);
     expect(zip[zip.length - 20]).toBe(0x05);
     expect(zip[zip.length - 19]).toBe(0x06);
+  });
+
+  it('extracts normalized snap zones for rooms, labeled indoor objects, overworld landmarks, and secret rooms', () => {
+    const samples = createSampleProjects();
+    const indoor = samples.find((s) => s.mode === 'indoor')!;
+    const overworld = samples.find((s) => s.mode === 'overworld')!;
+
+    const indoorZones = extractSnapZones(indoor, indoor.floors[0]);
+    const studyZone = indoorZones.find((z) => z.kind === 'room' && z.name === '主人书房');
+    const deskZone = indoorZones.find((z) => z.kind === 'object' && z.name === '红木书桌');
+    const secretZone = indoorZones.find((z) => z.secretGroup === '书柜后密室');
+    expect(studyZone).toBeDefined();
+    expect(deskZone).toBeDefined();
+    expect(secretZone).toBeDefined();
+    expect(studyZone!.w).toBeGreaterThan(0.2);
+    expect(studyZone!.cx).toBeGreaterThan(0);
+    expect(studyZone!.cx).toBeLessThan(1);
+
+    const owZones = extractSnapZones(overworld, overworld.floors[0]);
+    expect(owZones.some((z) => z.kind === 'landmark')).toBe(true);
+    expect(owZones.some((z) => z.secretGroup === '深潜者暗礁神殿')).toBe(true);
   });
 });

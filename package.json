@@ -1,6 +1,6 @@
 {
   "name": "coc-map",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "description": "CoC 7e 场景制图与大地图工坊 — 室内平面图 / 城镇大地图 / 原图二改 / COC小工具联动",
   "type": "module",

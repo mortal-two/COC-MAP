@@ -6,6 +6,7 @@ import {
   CocToolLocation,
   CocToolRoom,
   extractOverworldLandmarks,
+  extractSnapZones,
   extractSyncablePins,
   fetchCocToolLocations,
   fetchCocToolRooms,
@@ -58,6 +59,7 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
 
   const syncablePins = useMemo(() => extractSyncablePins(project, floor), [project, floor]);
   const secretGroups = useMemo(() => listSecretGroups(floor), [floor]);
+  const snapZones = useMemo(() => extractSnapZones(project, floor), [project, floor]);
   const landmarks = useMemo(
     () => (project.mode === 'overworld' ? extractOverworldLandmarks(project, floor) : []),
     [project, floor]
@@ -126,6 +128,7 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
           });
           const secretAreas = hideKpSecrets ? renderSecretAreaPatches(project, fl, assets) : [];
           const pins = syncPins ? extractSyncablePins(project, fl) : [];
+          const flSnapZones = extractSnapZones(project, fl);
           return {
             floorId: fl.id,
             floorName: fl.name,
@@ -135,6 +138,7 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
             data: dataUrl,
             pins,
             secretAreas,
+            snapZones: flSnapZones,
             isActive: fl.id === floor.id
           };
         });
@@ -174,10 +178,12 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
         pins: syncPins ? syncablePins : [],
         replacePins,
         secretAreas,
+        snapZones,
         childLocations
       });
       const extra: string[] = [];
       if (secretAreas.length) extra.push(`${secretAreas.length} 个密室开关`);
+      if (snapZones.length) extra.push(`${snapZones.length} 个棋子吸附区`);
       if (syncPins && syncablePins.length) extra.push(`${syncablePins.length} 个互动标记`);
       if (childLocations.length) extra.push(`${childLocations.length} 个下钻子地点`);
       onSuccess(

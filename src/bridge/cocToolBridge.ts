@@ -1,4 +1,5 @@
 import { MapFloor, MapProject } from '../model/types';
+import { pointInRoom, roomBounds } from '../engine/geometry';
 
 export interface CocToolRoom {
   room: string;
@@ -48,6 +49,20 @@ export interface ChildLocationPayload {
   secretGroup?: string;
 }
 
+export interface SnapZonePayload {
+  id: string;
+  name: string;
+  kind: 'room' | 'landmark' | 'zone' | 'object';
+  shape: 'rect' | 'ellipse';
+  x: number; // 0..1 normalized left
+  y: number; // 0..1 normalized top
+  w: number; // 0..1 normalized width
+  h: number; // 0..1 normalized height
+  cx: number; // 0..1 normalized center X
+  cy: number; // 0..1 normalized center Y
+  secretGroup?: string;
+}
+
 export interface BatchFloorPayload {
   floorId: string;
   floorName: string;
@@ -57,7 +72,121 @@ export interface BatchFloorPayload {
   data: string;
   pins: SyncablePin[];
   secretAreas: SecretAreaPayload[];
+  snapZones?: SnapZonePayload[];
   isActive?: boolean;
+}
+
+/**
+ * Extracts normalized (0..1) named snap regions (rooms, overworld buildings/landmarks, terrain zones,
+ * and labeled furniture/props) so tokens in COC Tool automatically snap into them without overlapping
+ * and display their live location name in token info cards.
+ */
+export function extractSnapZones(project: MapProject, floor: MapFloor): SnapZonePayload[] {
+  const zones: SnapZonePayload[] = [];
+  const W = Math.max(1, project.width);
+  const H = Math.max(1, project.height);
+  const r4 = (v: number) => Math.max(0, Math.min(1, Math.round(v * 10000) / 10000));
+
+  const pushBox = (
+    id: string,
+    name: string,
+    kind: SnapZonePayload['kind'],
+    shape: SnapZonePayload['shape'],
+    bx: number,
+    by: number,
+    bw: number,
+    bh: number,
+    secretGroup?: string
+  ) => {
+    const cleanName = name.trim().slice(0, 60);
+    if (!cleanName || bw < 8 || bh < 8) return;
+    const x0 = Math.max(0, bx);
+    const y0 = Math.max(0, by);
+    const x1 = Math.min(W, bx + bw);
+    const y1 = Math.min(H, by + bh);
+    if (x1 - x0 < 4 || y1 - y0 < 4) return;
+    const nx = r4(x0 / W);
+    const ny = r4(y0 / H);
+    const nw = r4((x1 - x0) / W);
+    const nh = r4((y1 - y0) / H);
+    const sg = (secretGroup || '').trim();
+    zones.push({
+      id,
+      name: cleanName,
+      kind,
+      shape,
+      x: nx,
+      y: ny,
+      w: nw,
+      h: nh,
+      cx: r4((x0 + x1) / (2 * W)),
+      cy: r4((y0 + y1) / (2 * H)),
+      secretGroup: sg || undefined
+    });
+  };
+
+  // 1. Indoor rooms (fallback to room-style text labels inside the room if room.label is blank)
+  for (const r of floor.rooms) {
+    const b = roomBounds(r);
+    let name = (r.label || '').trim();
+    if (!name) {
+      const innerLabel = floor.labels.find(
+        (lb) => lb.style === 'room' && pointInRoom({ x: lb.x, y: lb.y }, r, 6)
+      );
+      if (innerLabel) name = innerLabel.text.trim();
+    }
+    if (!name) continue;
+    pushBox(
+      `z_rm_${r.id}`,
+      name,
+      'room',
+      r.shape === 'ellipse' ? 'ellipse' : 'rect',
+      b.x,
+      b.y,
+      b.w,
+      b.h,
+      r.secretGroup
+    );
+  }
+
+  // 2. Named terrain zones (ponds, forests, districts, cemeteries — skip spoiler masks)
+  for (const z of floor.zones) {
+    if (z.kind === 'spoiler_mask' || !z.points.length) continue;
+    const name = (z.label || '').trim();
+    if (!name) continue;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const pt of z.points) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+    pushBox(`z_zn_${z.id}`, name, 'zone', 'rect', minX, minY, maxX - minX, maxY - minY, z.secretGroup);
+  }
+
+  // 3. Labeled objects (overworld buildings/landmarks + named indoor props/furniture)
+  const skipSymbols = new Set(['tree', 'bush', 'ow_tree_flower', 'ow_rock', 'bloodstain']);
+  for (const obj of floor.objects) {
+    const name = (obj.label || '').trim();
+    if (!name) continue;
+    if (obj.symbolId && skipSymbols.has(obj.symbolId)) continue;
+    const kind: SnapZonePayload['kind'] = project.mode === 'overworld' ? 'landmark' : 'object';
+    const bw = Math.max(44, obj.w);
+    const bh = Math.max(44, obj.h);
+    pushBox(
+      `z_ob_${obj.id}`,
+      name,
+      kind,
+      'rect',
+      obj.x - bw / 2,
+      obj.y - bh / 2,
+      bw,
+      bh,
+      obj.secretGroup
+    );
+  }
+
+  return zones.slice(0, 120);
 }
 
 /** Extracts named overworld buildings/landmarks for reverse-syncing into COC Tool's location tree */
@@ -241,6 +370,7 @@ export async function pushMapToCocTool(params: {
   pins?: SyncablePin[];
   replacePins?: boolean;
   secretAreas?: SecretAreaPayload[];
+  snapZones?: SnapZonePayload[];
   childLocations?: ChildLocationPayload[];
   batchFloors?: BatchFloorPayload[];
 }): Promise<{ ok: boolean; room: string; seq: number }> {
@@ -258,6 +388,7 @@ export async function pushMapToCocTool(params: {
       pins: params.pins || [],
       replacePins: !!params.replacePins,
       secretAreas: params.secretAreas || [],
+      snapZones: params.snapZones || [],
       childLocations: params.childLocations || [],
       batchFloors: params.batchFloors || []
     })
