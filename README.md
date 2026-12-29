@@ -129,30 +129,34 @@ COC-MAP/
 │   └── sprites/                      # 62 张 1920s 手绘水彩透明 PNG 俯视贴图
 ├── scripts/
 │   ├── build-portable.mjs            # 打包单文件离线便携版（COC-MAP-便携版.html）
+│   ├── build-plugin-zip.mjs          # 打包免编译插件包（COC-MAP-plugin.zip）
 │   └── sync-to-coc-tool.mjs          # 一键构建并同步静态包到 coc小工具
 ├── .github/workflows/
-│   └── deploy.yml                    # 自动部署 GitHub Pages 与发布便携版 Release
+│   └── deploy.yml                    # 自动部署 GitHub Pages 与发布便携版/插件包 Release
 └── src/
     ├── main.tsx / App.tsx / styles.css
     ├── model/
-    │   ├── types.ts                  # 项目、楼层、图层、隐藏区域数据模型
+    │   ├── types.ts                  # 项目、楼层、图层、隐藏区域、分组与锁定数据模型
     │   ├── themes.ts                 # 9 套主题配色（6 大地图地貌 + 3 经典风格）
     │   ├── catalog.ts                # 62 项内置素材清单与默认比例
     │   └── samples.ts                # 内置示例（绿野城镇大地图 & 阿卡姆多楼层老宅）
     ├── engine/
-    │   ├── geometry.ts               # 网格吸附、门窗贴墙对齐、共线墙去重、曲线平滑与框选
+    │   ├── geometry.ts               # 网格吸附、圆房/弧墙、共线墙去重、曲线平滑、智能对齐与分组锁定
     │   ├── textures.ts               # 程序化地面/地貌肌理与墙体排线缓存
     │   ├── sprites.ts                # 透明 PNG 贴图加载、蓝图适配、染色缓存与统一绘制
+    │   ├── cutout.ts                 # 自定义素材纯色背景一键自动抠透明与紧致裁切
+    │   ├── zip.ts                    # 零依赖浏览器多楼层双版本 ZIP 打包器
     │   └── renderer.ts               # 分层 Canvas 2D 渲染、双版本 PNG 与密室切片导出
     ├── bridge/
-    │   └── cocToolBridge.ts          # 与 COC 小工具本机接口通信及图钉提取
+    │   ├── cocToolBridge.ts          # 与 COC 小工具通信（多楼层推送、地标反向同步与吸附区提取）
+    │   └── pluginHost.ts             # LAN-coc-tool 插件宿主探测、硬盘云库与团本一键生图
     ├── storage/
-    │   └── db.ts                     # IndexedDB 持久化与 .cocmap.json 导入导出
+    │   └── db.ts                     # IndexedDB + 宿主硬盘云库双向合并持久化与 .cocmap.json 导入导出
     ├── store/
-    │   └── useEditorStore.ts         # 编辑器状态管理与 60 步撤销重做栈
-    ├── components/                   # TopBar / ToolDock / AssetDrawer / MapCanvas / Inspector / BridgeModal / HelpModal
+    │   └── useEditorStore.ts         # 编辑器状态管理、打组/锁定、多楼层重命名与 60 步撤销重做栈
+    ├── components/                   # TopBar / ToolDock / AssetDrawer / MapCanvas / Inspector / BridgeModal / CutoutModal / ScenarioImportModal / HelpModal
     └── tests/
-        └── engine.test.ts            # Vitest 核心引擎单元测试
+        └── engine.test.ts            # Vitest 核心引擎与桥接单元测试
 ```
 
 ---

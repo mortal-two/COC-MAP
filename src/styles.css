@@ -91,11 +91,6 @@ select {
   line-height: 1.1;
 }
 
-.brand-sub {
-  font-size: 10px;
-  color: var(--muted);
-}
-
 .divider {
   width: 1px;
   height: 22px;
@@ -107,79 +102,7 @@ select {
   flex: 1 1 auto;
 }
 
-.project-tabs {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  overflow-x: auto;
-  max-width: 36vw;
-  scrollbar-width: thin;
-}
-
-.ptab {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--panel2);
-  overflow: hidden;
-  flex: none;
-}
-
-.ptab.active {
-  border-color: var(--gold);
-  background: rgba(200, 162, 75, 0.18);
-}
-
-.ptab-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.ptab.active .ptab-btn {
-  color: var(--gold2);
-  font-weight: 600;
-}
-
-.ptab-del {
-  border: none;
-  background: transparent;
-  color: var(--dim);
-  padding: 3px 6px 3px 2px;
-  cursor: pointer;
-}
-
-.ptab-del:hover {
-  color: #f28a7c;
-}
-
-/* Floor bar */
-.floorbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-  border-top: 1px solid rgba(57, 44, 68, 0.7);
-  background: rgba(13, 11, 16, 0.65);
-  font-size: 12px;
-}
-
-.floorbar-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--gold2);
-  font-weight: 600;
-}
-
+/* Floor tabs */
 .ftab {
   display: inline-flex;
   align-items: center;
@@ -215,51 +138,7 @@ select {
   cursor: pointer;
 }
 
-.onion-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  cursor: pointer;
-  margin-left: 6px;
-}
-
-.floorbar-hint {
-  margin-left: auto;
-  color: var(--dim);
-  font-size: 11px;
-}
-
-/* Segmented & Buttons */
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  overflow: hidden;
-  background: var(--bg2);
-  flex: none;
-}
-
-.seg button {
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  padding: 4px 9px;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.seg button:hover {
-  color: var(--ink);
-}
-
-.seg button.on {
-  background: linear-gradient(180deg, var(--gold2), var(--gold));
-  color: #191205;
-  font-weight: 600;
-}
-
+/* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -387,12 +266,6 @@ select {
 .dock-label {
   font-size: 10px;
   line-height: 1;
-}
-
-.dock-tip {
-  margin-top: auto;
-  color: var(--dim);
-  padding: 6px;
 }
 
 /* Left Asset Drawer */
@@ -571,13 +444,6 @@ select {
 .asset-del:hover {
   border-color: var(--danger);
   color: #f49c90;
-}
-
-.drawer-foot {
-  padding: 6px 8px;
-  border-top: 1px solid var(--line);
-  font-size: 10.5px;
-  color: var(--dim);
 }
 
 .empty-hint {

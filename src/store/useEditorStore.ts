@@ -415,13 +415,26 @@ export function useEditorStore() {
   const duplicateSelection = useCallback(() => {
     if (!selections.length) return;
     const created: SelectionRef[] = [];
+    const groupRemap = new Map<string, string>();
+    const mapGroup = (gid?: string) => {
+      if (!gid) return undefined;
+      if (!groupRemap.has(gid)) groupRemap.set(gid, uid('grp'));
+      return groupRemap.get(gid);
+    };
     commitFloor((f) => {
       for (const ref of selections) {
         if (ref.type === 'object') {
           const src = f.objects.find((x) => x.id === ref.id);
           if (src) {
             const nid = uid('ob');
-            f.objects.push({ ...src, id: nid, x: src.x + 28, y: src.y + 28 });
+            f.objects.push({
+              ...src,
+              id: nid,
+              x: src.x + 28,
+              y: src.y + 28,
+              groupId: mapGroup(src.groupId),
+              locked: undefined
+            });
             created.push({ type: 'object', id: nid });
           }
         } else if (ref.type === 'room') {
@@ -433,22 +446,95 @@ export function useEditorStore() {
               id: nid,
               x: src.x + 40,
               y: src.y + 40,
-              points: src.points?.map((pt) => ({ x: pt.x + 40, y: pt.y + 40 }))
+              points: src.points?.map((pt) => ({ x: pt.x + 40, y: pt.y + 40 })),
+              groupId: mapGroup(src.groupId),
+              locked: undefined
             });
             created.push({ type: 'room', id: nid });
+          }
+        } else if (ref.type === 'wall') {
+          const src = f.walls.find((x) => x.id === ref.id);
+          if (src) {
+            const nid = uid('w');
+            f.walls.push({
+              ...src,
+              id: nid,
+              x1: src.x1 + 32,
+              y1: src.y1 + 32,
+              x2: src.x2 + 32,
+              y2: src.y2 + 32,
+              curve: src.curve ? { cx: src.curve.cx + 32, cy: src.curve.cy + 32 } : undefined,
+              groupId: mapGroup(src.groupId),
+              locked: undefined
+            });
+            created.push({ type: 'wall', id: nid });
+          }
+        } else if (ref.type === 'opening') {
+          const src = f.openings.find((x) => x.id === ref.id);
+          if (src) {
+            const nid = uid('op');
+            f.openings.push({
+              ...src,
+              id: nid,
+              x: src.x + 28,
+              y: src.y + 28,
+              groupId: mapGroup(src.groupId),
+              locked: undefined
+            });
+            created.push({ type: 'opening', id: nid });
+          }
+        } else if (ref.type === 'path') {
+          const src = f.paths.find((x) => x.id === ref.id);
+          if (src) {
+            const nid = uid('pt');
+            f.paths.push({
+              ...src,
+              id: nid,
+              points: src.points.map((pt) => ({ x: pt.x + 32, y: pt.y + 32 })),
+              groupId: mapGroup(src.groupId),
+              locked: undefined
+            });
+            created.push({ type: 'path', id: nid });
+          }
+        } else if (ref.type === 'zone') {
+          const src = f.zones.find((x) => x.id === ref.id);
+          if (src) {
+            const nid = uid('zn');
+            f.zones.push({
+              ...src,
+              id: nid,
+              points: src.points.map((pt) => ({ x: pt.x + 32, y: pt.y + 32 })),
+              groupId: mapGroup(src.groupId),
+              locked: undefined
+            });
+            created.push({ type: 'zone', id: nid });
           }
         } else if (ref.type === 'light') {
           const src = f.lights.find((x) => x.id === ref.id);
           if (src) {
             const nid = uid('lt');
-            f.lights.push({ ...src, id: nid, x: src.x + 32, y: src.y + 32 });
+            f.lights.push({
+              ...src,
+              id: nid,
+              x: src.x + 32,
+              y: src.y + 32,
+              groupId: mapGroup(src.groupId),
+              locked: undefined
+            });
             created.push({ type: 'light', id: nid });
           }
         } else if (ref.type === 'label') {
           const src = f.labels.find((x) => x.id === ref.id);
           if (src) {
             const nid = uid('lb');
-            f.labels.push({ ...src, id: nid, x: src.x + 24, y: src.y + 24 });
+            f.labels.push({
+              ...src,
+              id: nid,
+              x: src.x + 24,
+              y: src.y + 24,
+              groupId: mapGroup(src.groupId),
+              locked: undefined
+            });
             created.push({ type: 'label', id: nid });
           }
         }
