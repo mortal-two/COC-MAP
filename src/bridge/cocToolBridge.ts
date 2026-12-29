@@ -38,6 +38,63 @@ export interface SecretAreaPayload {
   data: string;
 }
 
+export interface ChildLocationPayload {
+  id: string;
+  name: string;
+  desc: string;
+  revealed: boolean;
+  x: number;
+  y: number;
+  secretGroup?: string;
+}
+
+export interface BatchFloorPayload {
+  floorId: string;
+  floorName: string;
+  name: string;
+  w: number;
+  h: number;
+  data: string;
+  pins: SyncablePin[];
+  secretAreas: SecretAreaPayload[];
+  isActive?: boolean;
+}
+
+/** Extracts named overworld buildings/landmarks for reverse-syncing into COC Tool's location tree */
+export function extractOverworldLandmarks(project: MapProject, floor: MapFloor): ChildLocationPayload[] {
+  const out: ChildLocationPayload[] = [];
+  const seenNames = new Set<string>();
+  const W = Math.max(1, project.width);
+  const H = Math.max(1, project.height);
+  const norm = (x: number, y: number) => ({
+    x: Math.max(0, Math.min(1, Math.round((x / W) * 10000) / 10000)),
+    y: Math.max(0, Math.min(1, Math.round((y / H) * 10000) / 10000))
+  });
+
+  const skipSymbols = new Set([
+    'tree', 'bush', 'ow_tree_flower', 'ow_rock', 'clue_pin', 'warn_pin', 'bloodstain', 'body_outline'
+  ]);
+
+  for (const obj of floor.objects) {
+    const name = (obj.label || '').trim();
+    if (!name || seenNames.has(name)) continue;
+    if (obj.symbolId && skipSymbols.has(obj.symbolId)) continue;
+    seenNames.add(name);
+    const pt = norm(obj.x, obj.y);
+    const sg = (obj.secretGroup || '').trim();
+    out.push({
+      id: `cm_loc_${obj.id}`,
+      name: name.slice(0, 60),
+      desc: (obj.kpNote || '').slice(0, 200),
+      revealed: !sg,
+      x: pt.x,
+      y: pt.y,
+      secretGroup: sg || undefined
+    });
+  }
+  return out;
+}
+
 export function extractSyncablePins(project: MapProject, floor: MapFloor): SyncablePin[] {
   const pins: SyncablePin[] = [];
   const W = Math.max(1, project.width);
@@ -180,10 +237,12 @@ export async function pushMapToCocTool(params: {
   name: string;
   w: number;
   h: number;
-  dataUrl: string;
+  dataUrl?: string;
   pins?: SyncablePin[];
   replacePins?: boolean;
   secretAreas?: SecretAreaPayload[];
+  childLocations?: ChildLocationPayload[];
+  batchFloors?: BatchFloorPayload[];
 }): Promise<{ ok: boolean; room: string; seq: number }> {
   const url = `${params.baseUrl.replace(/\/+$/, '')}/map-push`;
   const res = await fetch(url, {
@@ -195,10 +254,12 @@ export async function pushMapToCocTool(params: {
       name: params.name,
       w: params.w,
       h: params.h,
-      data: params.dataUrl,
+      data: params.dataUrl || '',
       pins: params.pins || [],
       replacePins: !!params.replacePins,
-      secretAreas: params.secretAreas || []
+      secretAreas: params.secretAreas || [],
+      childLocations: params.childLocations || [],
+      batchFloors: params.batchFloors || []
     })
   });
   const data = await res.json();

@@ -15,8 +15,13 @@ import { getCatalogItem } from '../model/catalog';
 import { THEMES } from '../model/themes';
 import {
   addWallsDeduplicated,
+  AlignmentGuide,
   clamp,
+  computeSmartGuides,
+  createEllipseWalls,
+  expandGroupSelections,
   hitTestFloor,
+  isEntityLocked,
   objectCorners,
   Point,
   roomBounds,
@@ -58,7 +63,8 @@ type DragState =
   | { kind: 'rotate_obj'; id: string }
   | { kind: 'resize_room'; id: string; corner: number }
   | { kind: 'wall_end'; id: string; end: 1 | 2 }
-  | { kind: 'draw_room'; start: Point; cur: Point }
+  | { kind: 'wall_curve'; id: string }
+  | { kind: 'draw_room'; start: Point; cur: Point; shape: 'rect' | 'ellipse' }
   | { kind: 'scatter'; lastPlaced: Point | null }
   | { kind: 'measure'; start: Point; cur: Point };
 
@@ -88,6 +94,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   const [hoverRef, setHoverRef] = useState<SelectionRef | null>(null);
   const [polyPoints, setPolyPoints] = useState<Point[]>([]);
   const [mouseWorld, setMouseWorld] = useState<Point | null>(null);
+  const [activeGuides, setActiveGuides] = useState<AlignmentGuide[]>([]);
   const [renderTick, setRenderTick] = useState(0);
 
   const dragRef = useRef<DragState | null>(null);
@@ -128,7 +135,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
 
   useEffect(() => {
     setPolyPoints([]);
-  }, [tool, toolOpts.roomShape, floor.id]);
+  }, [tool, toolOpts.roomShape, toolOpts.wallCurved, floor.id]);
 
   const screenToWorld = useCallback(
     (clientX: number, clientY: number): Point => {
@@ -305,13 +312,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       const y = Math.min(drag.start.y, drag.cur.y);
       const w = Math.abs(drag.cur.x - drag.start.x);
       const h = Math.abs(drag.cur.y - drag.start.y);
-      return { kind: 'room', rect: { x, y, w, h } };
+      return { kind: drag.shape === 'ellipse' ? 'room_ellipse' : 'room', rect: { x, y, w, h } };
     }
     if (drag?.kind === 'measure') {
       return { kind: 'measure', points: [drag.start, drag.cur] };
     }
+    if (tool === 'wall' && toolOpts.wallCurved && polyPoints.length > 0 && mouseWorld) {
+      const p = snapPoint(mouseWorld, project.gridSize / 2, project.snap);
+      return { kind: 'wall_curve', points: [...polyPoints, p] };
+    }
     const isPolyTool =
-      tool === 'wall' ||
+      (tool === 'wall' && !toolOpts.wallCurved) ||
       tool === 'path' ||
       tool === 'zone' ||
       tool === 'spoiler_mask' ||
@@ -402,17 +413,18 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         hideKpSecrets: presenting || plPreview,
         secretFilter: presenting || plPreview ? 'public_only' : 'all',
         marqueeRect: presenting ? null : marqueeRect,
+        guides: presenting ? [] : activeGuides,
         draftPreview: presenting ? null : draftPreview
       },
       () => setRenderTick((t) => t + 1)
     );
 
     ctx.restore();
-  }, [project, floor, onionFloor, assets, selections, hoverRef, view, presenting, plPreview, marqueeRect, draftPreview, renderTick]);
+  }, [project, floor, onionFloor, assets, selections, hoverRef, view, presenting, plPreview, marqueeRect, activeGuides, draftPreview, renderTick]);
 
   // Check vertex / midpoint / resize / rotate handle hit on primary single selection
   const hitSelectionHandle = (wPt: Point, isRightOrAlt: boolean): DragState | 'deleted_vertex' | null => {
-    if (!primarySelection) return null;
+    if (!primarySelection || isEntityLocked(floor, primarySelection)) return null;
     const tol = 11 / view.scale;
 
     // Path, Zone, or Polygon Room vertex & midpoint handles
@@ -534,6 +546,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       if (!w) return null;
       if (Math.hypot(wPt.x - w.x1, wPt.y - w.y1) <= tol) return { kind: 'wall_end', id: w.id, end: 1 };
       if (Math.hypot(wPt.x - w.x2, wPt.y - w.y2) <= tol) return { kind: 'wall_end', id: w.id, end: 2 };
+      const cx = w.curve ? w.curve.cx : (w.x1 + w.x2) / 2;
+      const cy = w.curve ? w.curve.cy : (w.y1 + w.y2) / 2;
+      if (Math.hypot(wPt.x - cx, wPt.y - cy) <= tol + 2) return { kind: 'wall_curve', id: w.id };
     }
     return null;
   };
@@ -591,18 +606,25 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       }
       const hit = hitTestFloor(floor, wPt.x, wPt.y);
       if (hit) {
+        const hitGroup = expandGroupSelections(floor, [hit]);
         const alreadySelected = selections.some((s) => s.type === hit.type && s.id === hit.id);
         let nextSel: SelectionRef[];
         if (e.shiftKey) {
-          nextSel = alreadySelected
-            ? selections.filter((s) => !(s.type === hit.type && s.id === hit.id))
-            : [...selections, hit];
+          if (alreadySelected) {
+            const drop = new Set(hitGroup.map((x) => `${x.type}:${x.id}`));
+            nextSel = selections.filter((s) => !drop.has(`${s.type}:${s.id}`));
+          } else {
+            nextSel = expandGroupSelections(floor, [...selections, ...hitGroup]);
+          }
           onSetSelections(nextSel);
           return;
         }
-        nextSel = alreadySelected ? selections : [hit];
+        nextSel = alreadySelected ? selections : hitGroup;
         if (!alreadySelected) onSetSelections(nextSel);
-        dragRef.current = { kind: 'move', refs: nextSel, lastW: wPt, moved: false };
+        const movable = nextSel.filter((ref) => !isEntityLocked(floor, ref));
+        if (movable.length > 0) {
+          dragRef.current = { kind: 'move', refs: movable, lastW: wPt, moved: false };
+        }
       } else {
         if (!e.shiftKey) onSetSelections([]);
         dragRef.current = { kind: 'marquee', startW: wPt, curW: wPt };
@@ -621,7 +643,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       if (toolOpts.roomShape === 'poly') {
         setPolyPoints((prev) => [...prev, snapped]);
       } else {
-        dragRef.current = { kind: 'draw_room', start: snapped, cur: snapped };
+        dragRef.current = { kind: 'draw_room', start: snapped, cur: snapped, shape: toolOpts.roomShape };
         setRenderTick((t) => t + 1);
       }
       return;
@@ -630,6 +652,30 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     if (tool === 'measure') {
       dragRef.current = { kind: 'measure', start: halfSnap, cur: halfSnap };
       setRenderTick((t) => t + 1);
+      return;
+    }
+
+    if (tool === 'wall' && toolOpts.wallCurved) {
+      if (polyPoints.length < 2) {
+        setPolyPoints((prev) => [...prev, halfSnap]);
+      } else {
+        const [p1, p2] = polyPoints;
+        const id = uid('w');
+        onCommitFloor((f) => {
+          f.walls.push({
+            id,
+            x1: p1.x,
+            y1: p1.y,
+            x2: p2.x,
+            y2: p2.y,
+            curve: { cx: halfSnap.x, cy: halfSnap.y },
+            thickness: toolOpts.wallThickness,
+            style: toolOpts.wallStyle
+          });
+        });
+        setPolyPoints([]);
+        onSelect({ type: 'wall', id });
+      }
       return;
     }
 
@@ -825,7 +871,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     }
 
     if (drag.kind === 'draw_room') {
-      drag.cur = snapPoint(wPt, project.gridSize, project.snap && !e.shiftKey);
+      let cur = snapPoint(wPt, project.gridSize, project.snap && !e.shiftKey);
+      if (drag.shape === 'ellipse' && e.shiftKey) {
+        const dx = cur.x - drag.start.x;
+        const dy = cur.y - drag.start.y;
+        const side = Math.max(Math.abs(dx), Math.abs(dy));
+        cur = {
+          x: drag.start.x + Math.sign(dx || 1) * side,
+          y: drag.start.y + Math.sign(dy || 1) * side
+        };
+      }
+      drag.cur = cur;
       setRenderTick((t) => t + 1);
       return;
     }
@@ -837,17 +893,18 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     }
 
     if (drag.kind === 'move') {
-      const dx = wPt.x - drag.lastW.x;
-      const dy = wPt.y - drag.lastW.y;
+      let dx = wPt.x - drag.lastW.x;
+      let dy = wPt.y - drag.lastW.y;
       if (!drag.moved && Math.hypot(dx, dy) < 2) return;
       if (!drag.moved) {
         onCommitFloor(() => {}, true);
         drag.moved = true;
       }
-      drag.lastW = wPt;
 
-      onCommitFloor((f) => {
-        if (drag.refs.length === 1 && drag.refs[0].type === 'opening') {
+      if (drag.refs.length === 1 && drag.refs[0].type === 'opening') {
+        drag.lastW = wPt;
+        setActiveGuides([]);
+        onCommitFloor((f) => {
           const op = f.openings.find((x) => x.id === drag.refs[0].id);
           if (op) {
             const snapRes = snapOpeningToWalls(wPt, f.walls, 28);
@@ -855,9 +912,23 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
             op.y = snapRes.y;
             if (snapRes.wallId) op.angle = snapRes.angle;
           }
-        } else {
-          for (const ref of drag.refs) translateEntity(f, ref, dx, dy);
-        }
+        }, false);
+        return;
+      }
+
+      if (toolOpts.smartGuides && !e.altKey) {
+        const smart = computeSmartGuides(floor, drag.refs, dx, dy, project.width, project.height, 7 / view.scale);
+        dx = smart.snapDx;
+        dy = smart.snapDy;
+        setActiveGuides(smart.guides);
+        drag.lastW = { x: drag.lastW.x + dx, y: drag.lastW.y + dy };
+      } else {
+        setActiveGuides([]);
+        drag.lastW = wPt;
+      }
+
+      onCommitFloor((f) => {
+        for (const ref of drag.refs) translateEntity(f, ref, dx, dy);
       }, false);
       return;
     }
@@ -933,19 +1004,36 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
           w.y2 = snapped.y;
         }
       }, false);
+    } else if (drag.kind === 'wall_curve') {
+      const snapped = snapPoint(wPt, project.gridSize / 2, project.snap && !e.shiftKey);
+      onCommitFloor((f) => {
+        const w = f.walls.find((x) => x.id === drag.id);
+        if (!w) return;
+        const mx = (w.x1 + w.x2) / 2;
+        const my = (w.y1 + w.y2) / 2;
+        if (Math.hypot(snapped.x - mx, snapped.y - my) < 6) {
+          w.curve = undefined;
+        } else {
+          w.curve = { cx: snapped.x, cy: snapped.y };
+        }
+      }, false);
     }
   };
 
   const onMouseUp = () => {
     const drag = dragRef.current;
     dragRef.current = null;
+    if (activeGuides.length) setActiveGuides([]);
     if (!drag) return;
 
     if (drag.kind === 'marquee') {
       const w = Math.abs(drag.curW.x - drag.startW.x);
       const h = Math.abs(drag.curW.y - drag.startW.y);
       if (w > 6 || h > 6) {
-        const found = selectEntitiesInBox(floor, drag.startW.x, drag.startW.y, drag.curW.x, drag.curW.y);
+        const found = expandGroupSelections(
+          floor,
+          selectEntitiesInBox(floor, drag.startW.x, drag.startW.y, drag.curW.x, drag.curW.y)
+        );
         onSetSelections(found);
       }
       setRenderTick((t) => t + 1);
@@ -956,6 +1044,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       const h = Math.abs(drag.cur.y - drag.start.y);
       if (w >= 20 && h >= 20) {
         const id = uid('rm');
+        const isEllipse = drag.shape === 'ellipse';
         onCommitFloor((f) => {
           f.rooms.push({
             id,
@@ -963,19 +1052,25 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
             y,
             w,
             h,
+            shape: isEllipse ? 'ellipse' : 'rect',
             material: toolOpts.floorMaterial,
             autoWalls: toolOpts.roomAutoWalls
           });
           if (toolOpts.roomAutoWalls) {
             const t = toolOpts.wallThickness;
             const st = toolOpts.wallStyle;
-            const candidates: WallSegment[] = [
-              { id: uid('w'), x1: x, y1: y, x2: x + w, y2: y, thickness: t, style: st },
-              { id: uid('w'), x1: x + w, y1: y, x2: x + w, y2: y + h, thickness: t, style: st },
-              { id: uid('w'), x1: x + w, y1: y + h, x2: x, y2: y + h, thickness: t, style: st },
-              { id: uid('w'), x1: x, y1: y + h, x2: x, y2: y, thickness: t, style: st }
-            ];
-            f.walls = addWallsDeduplicated(f.walls, candidates);
+            if (isEllipse) {
+              const arcWalls = createEllipseWalls(x, y, w, h, t, st, () => uid('w'));
+              f.walls = addWallsDeduplicated(f.walls, arcWalls);
+            } else {
+              const candidates: WallSegment[] = [
+                { id: uid('w'), x1: x, y1: y, x2: x + w, y2: y, thickness: t, style: st },
+                { id: uid('w'), x1: x + w, y1: y, x2: x + w, y2: y + h, thickness: t, style: st },
+                { id: uid('w'), x1: x + w, y1: y + h, x2: x, y2: y + h, thickness: t, style: st },
+                { id: uid('w'), x1: x, y1: y + h, x2: x, y2: y, thickness: t, style: st }
+              ];
+              f.walls = addWallsDeduplicated(f.walls, candidates);
+            }
           }
         });
         onSelect({ type: 'room', id });
@@ -1031,13 +1126,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   const toolHint = aligningUnderlay
     ? '底图对齐模式：按住左键拖动画布上的模组底图对齐网格 · Esc 或点击「完成对齐」退出'
     : tool === 'select'
-      ? '选择模式：拖空白框选多个 · Shift+点加减选 · 选道路/池塘可拖金点改拐点、点中点加点、右键删点 · 空格+拖平移'
+      ? '选择模式：拖空白框选 · Ctrl+G 打组 · Ctrl+L 锁定 · 选中墙体拖蓝点可弯成弧形墙 · 按住 Alt 临时关闭对齐参考线'
       : tool === 'room'
         ? toolOpts.roomShape === 'poly'
           ? '多边形/L形房间：逐点点击房间拐角（自动吸附网格，公共墙自动去重）· 双击 / 右键闭合'
-          : '矩形房间：按住左键拖拽出房间，公共墙自动去重不重叠'
+          : toolOpts.roomShape === 'ellipse'
+            ? '圆形/椭圆房间：按住左键拖拽（按住 Shift 锁定正圆，自动生成弧形弯墙，适合灯塔/塔楼/祭坛）'
+            : '矩形房间：按住左键拖拽出房间，公共墙自动去重不重叠'
         : tool === 'wall'
-          ? '画墙：左键逐点连线画墙 · 双击 / 右键 / Enter 完成'
+          ? toolOpts.wallCurved
+            ? '弧形弯墙：第1点起点 → 第2点终点 → 第3点确定弧度弯曲方向（Esc 取消）'
+            : '画墙：左键逐点连线画墙 · 双击 / 右键 / Enter 完成（选中后拖中点蓝点亦可弯曲）'
           : tool === 'opening'
             ? '放门窗：将鼠标移近墙体会自动对齐，点击放下 · 右键退出'
             : tool === 'object'

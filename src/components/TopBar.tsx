@@ -48,6 +48,7 @@ interface TopBarProps {
   onToggleLabels: () => void;
   onExportPng: () => void;
   onExportDualPng: () => void;
+  onExportAllFloorsZip: () => void;
   onOpenBridge: () => void;
   onTogglePresent: () => void;
   onExportJson: () => void;
@@ -83,6 +84,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleLabels,
   onExportPng,
   onExportDualPng,
+  onExportAllFloorsZip,
   onOpenBridge,
   onTogglePresent,
   onExportJson,
@@ -342,6 +344,17 @@ export const TopBar: React.FC<TopBarProps> = ({
                   >
                     <Download size={14} /> 一键导出双版本（PL纯净 + KP完整）
                   </button>
+                  {project.floors.length > 1 && (
+                    <button
+                      className="dropdown-item accent"
+                      onClick={() => {
+                        onExportAllFloorsZip();
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <Layers size={14} /> 批量导出全部 {project.floors.length} 层双版本 (.zip)
+                    </button>
+                  )}
                   <button
                     className="dropdown-item"
                     onClick={() => {

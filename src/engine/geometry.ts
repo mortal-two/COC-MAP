@@ -16,6 +16,22 @@ export interface Point {
   y: number;
 }
 
+export interface AlignmentGuide {
+  axis: 'x' | 'y';
+  pos: number;
+  from: number;
+  to: number;
+}
+
+export interface BoundsBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+}
+
 export function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -57,7 +73,68 @@ export function distToSegment(px: number, py: number, x1: number, y1: number, x2
   };
 }
 
-/** Find the closest wall to snap a door/window onto */
+/** Samples points along a wall (2 points if straight, steps+1 points along quadratic Bezier if curved) */
+export function sampleWallPoints(w: WallSegment, steps = 20): Point[] {
+  if (!w.curve) {
+    return [
+      { x: w.x1, y: w.y1 },
+      { x: w.x2, y: w.y2 }
+    ];
+  }
+  const pts: Point[] = [];
+  const { x1, y1, x2, y2 } = w;
+  const { cx, cy } = w.curve;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    pts.push({
+      x: mt * mt * x1 + 2 * mt * t * cx + t * t * x2,
+      y: mt * mt * y1 + 2 * mt * t * cy + t * t * y2
+    });
+  }
+  return pts;
+}
+
+/** Generates 8 smooth quadratic-Bezier arc walls tightly approximating an ellipse/circle room */
+export function createEllipseWalls(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  thickness: number,
+  style: WallSegment['style'],
+  makeId: () => string
+): WallSegment[] {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const rx = Math.max(10, w / 2);
+  const ry = Math.max(10, h / 2);
+  const segs = 8;
+  const step = (Math.PI * 2) / segs;
+  const k = 1 / Math.cos(step / 2);
+  const walls: WallSegment[] = [];
+  for (let i = 0; i < segs; i++) {
+    const a0 = i * step;
+    const a1 = (i + 1) * step;
+    const am = (a0 + a1) / 2;
+    walls.push({
+      id: makeId(),
+      x1: Math.round(cx + rx * Math.cos(a0)),
+      y1: Math.round(cy + ry * Math.sin(a0)),
+      x2: Math.round(cx + rx * Math.cos(a1)),
+      y2: Math.round(cy + ry * Math.sin(a1)),
+      curve: {
+        cx: Math.round(cx + rx * k * Math.cos(am)),
+        cy: Math.round(cy + ry * k * Math.sin(am))
+      },
+      thickness,
+      style
+    });
+  }
+  return walls;
+}
+
+/** Find the closest wall (straight or curved) to snap a door/window onto */
 export function snapOpeningToWalls(
   pt: Point,
   walls: WallSegment[],
@@ -71,15 +148,20 @@ export function snapOpeningToWalls(
     wallId: null
   };
   for (const w of walls) {
-    const res = distToSegment(pt.x, pt.y, w.x1, w.y1, w.x2, w.y2);
-    if (res.dist < bestDist) {
-      bestDist = res.dist;
-      best = {
-        x: Math.round(res.projX),
-        y: Math.round(res.projY),
-        angle: res.angle,
-        wallId: w.id
-      };
+    const pts = sampleWallPoints(w, w.curve ? 24 : 1);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const res = distToSegment(pt.x, pt.y, a.x, a.y, b.x, b.y);
+      if (res.dist < bestDist) {
+        bestDist = res.dist;
+        best = {
+          x: Math.round(res.projX),
+          y: Math.round(res.projY),
+          angle: res.angle,
+          wallId: w.id
+        };
+      }
     }
   }
   return best;
@@ -130,6 +212,10 @@ export function addWallsDeduplicated(existingWalls: WallSegment[], candidates: W
   const EPS = 4; // px tolerance for collinearity
 
   for (const cand of candidates) {
+    if (cand.curve) {
+      result.push(cand);
+      continue;
+    }
     const dx = cand.x2 - cand.x1;
     const dy = cand.y2 - cand.y1;
     const len = Math.hypot(dx, dy);
@@ -137,9 +223,10 @@ export function addWallsDeduplicated(existingWalls: WallSegment[], candidates: W
     const ux = dx / len;
     const uy = dy / len;
 
-    // Collect intervals [t0, t1] along candidate already covered by collinear existing walls
+    // Collect intervals [t0, t1] along candidate already covered by collinear existing straight walls
     const covered: Array<[number, number]> = [];
     for (const ex of result) {
+      if (ex.curve) continue;
       const exDx = ex.x2 - ex.x1;
       const exDy = ex.y2 - ex.y1;
       const exLen = Math.hypot(exDx, exDy);
@@ -237,6 +324,15 @@ export function roomBounds(r: RoomRect): { x: number; y: number; w: number; h: n
 }
 
 export function pointInRoom(pt: Point, r: RoomRect, margin = 0): boolean {
+  if (r.shape === 'ellipse') {
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const rx = Math.max(1, r.w / 2 + margin);
+    const ry = Math.max(1, r.h / 2 + margin);
+    const nx = (pt.x - cx) / rx;
+    const ny = (pt.y - cy) / ry;
+    return nx * nx + ny * ny <= 1;
+  }
   if (r.points && r.points.length >= 3) {
     if (pointInPolygon(pt, r.points)) return true;
     if (margin > 0) {
@@ -327,9 +423,13 @@ export function hitTestFloor(floor: MapFloor, wx: number, wy: number): Selection
   if (floor.layers.walls) {
     for (let i = floor.walls.length - 1; i >= 0; i--) {
       const w = floor.walls[i];
-      const d = distToSegment(wx, wy, w.x1, w.y1, w.x2, w.y2);
-      if (d.dist <= Math.max(10, w.thickness / 2 + 6)) {
-        return { type: 'wall', id: w.id };
+      const pts = sampleWallPoints(w, w.curve ? 20 : 1);
+      const hitTol = Math.max(10, w.thickness / 2 + 6);
+      for (let j = 0; j < pts.length - 1; j++) {
+        const d = distToSegment(wx, wy, pts[j].x, pts[j].y, pts[j + 1].x, pts[j + 1].y);
+        if (d.dist <= hitTol) {
+          return { type: 'wall', id: w.id };
+        }
       }
     }
   }
@@ -429,7 +529,16 @@ export function translateEntity(floor: MapFloor, ref: SelectionRef, dx: number, 
     }
   } else if (ref.type === 'wall') {
     const item = floor.walls.find((w) => w.id === ref.id);
-    if (item) { item.x1 += dx; item.y1 += dy; item.x2 += dx; item.y2 += dy; }
+    if (item) {
+      item.x1 += dx;
+      item.y1 += dy;
+      item.x2 += dx;
+      item.y2 += dy;
+      if (item.curve) {
+        item.curve.cx += dx;
+        item.curve.cy += dy;
+      }
+    }
   } else if (ref.type === 'opening') {
     const item = floor.openings.find((o) => o.id === ref.id);
     if (item) { item.x += dx; item.y += dy; }
@@ -466,4 +575,230 @@ export function getEntityByRef(
     case 'light': return floor.lights.find((x) => x.id === ref.id) || null;
     case 'label': return floor.labels.find((x) => x.id === ref.id) || null;
   }
+}
+
+export function isEntityLocked(floor: MapFloor, ref: SelectionRef): boolean {
+  const ent = getEntityByRef(floor, ref) as { locked?: boolean } | null;
+  return !!ent?.locked;
+}
+
+export function getEntityGroupId(floor: MapFloor, ref: SelectionRef): string | undefined {
+  const ent = getEntityByRef(floor, ref) as { groupId?: string } | null;
+  const g = (ent?.groupId || '').trim();
+  return g || undefined;
+}
+
+/** Collects all entity refs belonging to any groupId referenced by `refs` */
+export function expandGroupSelections(floor: MapFloor, refs: SelectionRef[]): SelectionRef[] {
+  const groups = new Set<string>();
+  for (const r of refs) {
+    const g = getEntityGroupId(floor, r);
+    if (g) groups.add(g);
+  }
+  if (groups.size === 0) return refs;
+  const seen = new Set<string>();
+  const out: SelectionRef[] = [];
+  const push = (ref: SelectionRef) => {
+    const k = `${ref.type}:${ref.id}`;
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(ref);
+    }
+  };
+  for (const r of refs) push(r);
+  const scan = <T extends { id: string; groupId?: string }>(arr: T[], type: SelectionRef['type']) => {
+    for (const item of arr) {
+      if (item.groupId && groups.has(item.groupId)) push({ type, id: item.id });
+    }
+  };
+  scan(floor.rooms, 'room');
+  scan(floor.walls, 'wall');
+  scan(floor.openings, 'opening');
+  scan(floor.objects, 'object');
+  scan(floor.paths, 'path');
+  scan(floor.zones, 'zone');
+  scan(floor.lights, 'light');
+  scan(floor.labels, 'label');
+  return out;
+}
+
+export function getEntityBounds(floor: MapFloor, ref: SelectionRef): BoundsBox | null {
+  if (ref.type === 'object') {
+    const o = floor.objects.find((x) => x.id === ref.id);
+    if (!o) return null;
+    const cs = objectCorners(o);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const c of cs) {
+      if (c.x < minX) minX = c.x;
+      if (c.y < minY) minY = c.y;
+      if (c.x > maxX) maxX = c.x;
+      if (c.y > maxY) maxY = c.y;
+    }
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, cx: o.x, cy: o.y };
+  }
+  if (ref.type === 'room') {
+    const r = floor.rooms.find((x) => x.id === ref.id);
+    if (!r) return null;
+    const b = roomBounds(r);
+    return { ...b, cx: b.x + b.w / 2, cy: b.y + b.h / 2 };
+  }
+  if (ref.type === 'wall') {
+    const w = floor.walls.find((x) => x.id === ref.id);
+    if (!w) return null;
+    const pts = sampleWallPoints(w, w.curve ? 10 : 1);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+  }
+  if (ref.type === 'opening') {
+    const op = floor.openings.find((x) => x.id === ref.id);
+    if (!op) return null;
+    return { x: op.x - op.width / 2, y: op.y - 8, w: op.width, h: 16, cx: op.x, cy: op.y };
+  }
+  if (ref.type === 'light') {
+    const lt = floor.lights.find((x) => x.id === ref.id);
+    if (!lt) return null;
+    return { x: lt.x - 10, y: lt.y - 10, w: 20, h: 20, cx: lt.x, cy: lt.y };
+  }
+  if (ref.type === 'label') {
+    const lb = floor.labels.find((x) => x.id === ref.id);
+    if (!lb) return null;
+    const hw = Math.max(32, lb.text.length * lb.fontSize * 0.45);
+    const hh = lb.fontSize * 0.7;
+    return { x: lb.x - hw, y: lb.y - hh, w: hw * 2, h: hh * 2, cx: lb.x, cy: lb.y };
+  }
+  if (ref.type === 'path' || ref.type === 'zone') {
+    const pts = ref.type === 'path'
+      ? floor.paths.find((x) => x.id === ref.id)?.points
+      : floor.zones.find((x) => x.id === ref.id)?.points;
+    if (!pts || !pts.length) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+  }
+  return null;
+}
+
+/**
+ * Computes smart alignment snap delta & visual guide lines when moving entities.
+ * Compares moving selection's left/center/right & top/center/bottom against other visible entities + canvas center.
+ */
+export function computeSmartGuides(
+  floor: MapFloor,
+  movingRefs: SelectionRef[],
+  dx: number,
+  dy: number,
+  canvasW: number,
+  canvasH: number,
+  threshold = 7
+): { snapDx: number; snapDy: number; guides: AlignmentGuide[] } {
+  if (!movingRefs.length) return { snapDx: dx, snapDy: dy, guides: [] };
+  const movingKeys = new Set(movingRefs.map((r) => `${r.type}:${r.id}`));
+
+  let mMinX = Infinity, mMinY = Infinity, mMaxX = -Infinity, mMaxY = -Infinity;
+  for (const r of movingRefs) {
+    const b = getEntityBounds(floor, r);
+    if (!b) continue;
+    if (b.x < mMinX) mMinX = b.x;
+    if (b.y < mMinY) mMinY = b.y;
+    if (b.x + b.w > mMaxX) mMaxX = b.x + b.w;
+    if (b.y + b.h > mMaxY) mMaxY = b.y + b.h;
+  }
+  if (!isFinite(mMinX)) return { snapDx: dx, snapDy: dy, guides: [] };
+
+  const curMinX = mMinX + dx;
+  const curMaxX = mMaxX + dx;
+  const curCx = (curMinX + curMaxX) / 2;
+  const curMinY = mMinY + dy;
+  const curMaxY = mMaxY + dy;
+  const curCy = (curMinY + curMaxY) / 2;
+
+  const candX: Array<{ pos: number; from: number; to: number }> = [
+    { pos: canvasW / 2, from: 0, to: canvasH }
+  ];
+  const candY: Array<{ pos: number; from: number; to: number }> = [
+    { pos: canvasH / 2, from: 0, to: canvasW }
+  ];
+
+  const addRefCandidates = (ref: SelectionRef) => {
+    if (movingKeys.has(`${ref.type}:${ref.id}`)) return;
+    const b = getEntityBounds(floor, ref);
+    if (!b) return;
+    candX.push(
+      { pos: b.x, from: b.y, to: b.y + b.h },
+      { pos: b.cx, from: b.y, to: b.y + b.h },
+      { pos: b.x + b.w, from: b.y, to: b.y + b.h }
+    );
+    candY.push(
+      { pos: b.y, from: b.x, to: b.x + b.w },
+      { pos: b.cy, from: b.x, to: b.x + b.w },
+      { pos: b.y + b.h, from: b.x, to: b.x + b.w }
+    );
+  };
+
+  if (floor.layers.objects) floor.objects.forEach((o) => addRefCandidates({ type: 'object', id: o.id }));
+  if (floor.layers.rooms) floor.rooms.forEach((r) => addRefCandidates({ type: 'room', id: r.id }));
+  if (floor.layers.lights) floor.lights.forEach((l) => addRefCandidates({ type: 'light', id: l.id }));
+  if (floor.layers.labels) floor.labels.forEach((l) => addRefCandidates({ type: 'label', id: l.id }));
+
+  let bestDx = 0;
+  let bestXDist = threshold + 0.01;
+  let bestXGuide: AlignmentGuide | null = null;
+  const moveXs = [curMinX, curCx, curMaxX];
+  for (const c of candX) {
+    for (const mx of moveXs) {
+      const diff = c.pos - mx;
+      const dist = Math.abs(diff);
+      if (dist < bestXDist) {
+        bestXDist = dist;
+        bestDx = diff;
+        bestXGuide = {
+          axis: 'x',
+          pos: c.pos,
+          from: Math.min(c.from, curMinY) - 18,
+          to: Math.max(c.to, curMaxY) + 18
+        };
+      }
+    }
+  }
+
+  let bestDy = 0;
+  let bestYDist = threshold + 0.01;
+  let bestYGuide: AlignmentGuide | null = null;
+  const moveYs = [curMinY, curCy, curMaxY];
+  for (const c of candY) {
+    for (const my of moveYs) {
+      const diff = c.pos - my;
+      const dist = Math.abs(diff);
+      if (dist < bestYDist) {
+        bestYDist = dist;
+        bestDy = diff;
+        bestYGuide = {
+          axis: 'y',
+          pos: c.pos,
+          from: Math.min(c.from, curMinX) - 18,
+          to: Math.max(c.to, curMaxX) + 18
+        };
+      }
+    }
+  }
+
+  const guides: AlignmentGuide[] = [];
+  if (bestXGuide) guides.push(bestXGuide);
+  if (bestYGuide) guides.push(bestYGuide);
+  return {
+    snapDx: dx + bestDx,
+    snapDy: dy + bestDy,
+    guides
+  };
 }

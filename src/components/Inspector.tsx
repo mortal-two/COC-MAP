@@ -6,10 +6,13 @@ import {
   Eraser,
   Eye,
   EyeOff,
+  Group,
   Lock,
   Move,
   RotateCw,
   Trash2,
+  Ungroup,
+  Unlock,
   Upload
 } from 'lucide-react';
 import {
@@ -32,7 +35,7 @@ import {
   ZoneKind
 } from '../model/types';
 import { FLOOR_MATERIALS } from '../model/themes';
-import { clamp, getEntityByRef, pointInRoom } from '../engine/geometry';
+import { clamp, getEntityByRef, getEntityGroupId, isEntityLocked, pointInRoom } from '../engine/geometry';
 import { listSecretGroups } from '../engine/renderer';
 import { ToolOptions } from '../store/useEditorStore';
 
@@ -52,6 +55,9 @@ interface InspectorProps {
   onDeleteSelection: () => void;
   onDuplicateSelection: () => void;
   onReorderSelection: (dir: 'front' | 'back') => void;
+  onGroupSelection: () => void;
+  onUngroupSelection: () => void;
+  onToggleLockSelection: () => void;
   onImportUnderlay: (files: FileList) => void;
 }
 
@@ -94,6 +100,9 @@ export const Inspector: React.FC<InspectorProps> = ({
   onDeleteSelection,
   onDuplicateSelection,
   onReorderSelection,
+  onGroupSelection,
+  onUngroupSelection,
+  onToggleLockSelection,
   onImportUnderlay
 }) => {
   const bgRef = useRef<HTMLInputElement>(null);
@@ -108,13 +117,19 @@ export const Inspector: React.FC<InspectorProps> = ({
           <label>房间形状</label>
           <div className="btn-row" style={{ marginBottom: 6 }}>
             <button
-              className={`btn sm ${toolOpts.roomShape === 'rect' ? 'primary' : 'ghost'}`}
+              className={`btn xs ${toolOpts.roomShape === 'rect' ? 'primary' : 'ghost'}`}
               onClick={() => onChangeToolOpts({ roomShape: 'rect' })}
             >
-              矩形拖拽
+              矩形
             </button>
             <button
-              className={`btn sm ${toolOpts.roomShape === 'poly' ? 'primary' : 'ghost'}`}
+              className={`btn xs ${toolOpts.roomShape === 'ellipse' ? 'primary' : 'ghost'}`}
+              onClick={() => onChangeToolOpts({ roomShape: 'ellipse' })}
+            >
+              圆形 / 椭圆
+            </button>
+            <button
+              className={`btn xs ${toolOpts.roomShape === 'poly' ? 'primary' : 'ghost'}`}
               onClick={() => onChangeToolOpts({ roomShape: 'poly' })}
             >
               L 形 / 多边形
@@ -195,6 +210,21 @@ export const Inspector: React.FC<InspectorProps> = ({
       return (
         <section className="insp-sec highlight-sec">
           <h3>画墙设置</h3>
+          <label>墙体形态</label>
+          <div className="btn-row" style={{ marginBottom: 6 }}>
+            <button
+              className={`btn sm ${!toolOpts.wallCurved ? 'primary' : 'ghost'}`}
+              onClick={() => onChangeToolOpts({ wallCurved: false })}
+            >
+              直线折墙
+            </button>
+            <button
+              className={`btn sm ${toolOpts.wallCurved ? 'primary' : 'ghost'}`}
+              onClick={() => onChangeToolOpts({ wallCurved: true })}
+            >
+              弧形弯墙
+            </button>
+          </div>
           <label>墙体样式</label>
           <select
             value={toolOpts.wallStyle}
@@ -364,6 +394,8 @@ export const Inspector: React.FC<InspectorProps> = ({
   // Multi-selection batch panel
   if (selections.length > 1) {
     const existingGroups = listSecretGroups(floor);
+    const hasGrouped = selections.some((ref) => !!getEntityGroupId(floor, ref));
+    const allLocked = selections.every((ref) => isEntityLocked(floor, ref));
     const setBatchSecret = (val: string | undefined) => {
       onCommitFloor((f) => {
         for (const ref of selections) {
@@ -377,8 +409,27 @@ export const Inspector: React.FC<InspectorProps> = ({
         <section className="insp-sec highlight-sec">
           <h3>已多选 {selections.length} 个元素</h3>
           <p className="hint" style={{ marginBottom: 10 }}>
-            在画布上拖动其中任意一个即可整组移动。
+            在画布上拖动其中任意未锁定元素即可整组移动（拖动时自动弹出智能对齐参考线）。
           </p>
+          <div className="btn-row" style={{ marginBottom: 6 }}>
+            <button className="btn ghost sm" onClick={onGroupSelection} title="将选中元素合并为一个组合 (Ctrl+G)">
+              <Group size={13} /> 打组 (Ctrl+G)
+            </button>
+            {hasGrouped && (
+              <button className="btn ghost sm" onClick={onUngroupSelection} title="拆分组合 (Ctrl+Shift+G)">
+                <Ungroup size={13} /> 拆组
+              </button>
+            )}
+          </div>
+          <div className="btn-row" style={{ marginBottom: 6 }}>
+            <button
+              className={`btn sm ${allLocked ? 'primary' : 'ghost'}`}
+              onClick={onToggleLockSelection}
+              title="锁定后防误拖、防误删 (Ctrl+L)"
+            >
+              {allLocked ? <Unlock size={13} /> : <Lock size={13} />} {allLocked ? '解锁整组' : '锁定防误拖'}
+            </button>
+          </div>
           <div className="btn-row" style={{ marginBottom: 6 }}>
             <button className="btn ghost sm" onClick={() => onReorderSelection('front')}>
               <ArrowUpToLine size={13} /> 整组置顶
@@ -456,20 +507,40 @@ export const Inspector: React.FC<InspectorProps> = ({
       });
     };
 
+    const curLocked = isEntityLocked(floor, selection);
+    const curGroupId = getEntityGroupId(floor, selection);
+
     return (
       <aside className="inspector">
         <section className="insp-sec highlight-sec">
           <div className="sec-head">
-            <h3>当前选中</h3>
+            <h3>{curLocked ? '🔒 已锁定' : '当前选中'}</h3>
             <div className="sec-btns">
+              <button
+                className={`btn xs ${curLocked ? 'primary' : 'ghost'}`}
+                onClick={onToggleLockSelection}
+                title="锁定/解锁元素 (Ctrl+L)"
+              >
+                {curLocked ? <Unlock size={12} /> : <Lock size={12} />} {curLocked ? '解锁' : '锁定'}
+              </button>
               <button className="btn ghost xs" onClick={onDuplicateSelection} title="复制 (Ctrl+D)">
-                <Copy size={12} /> 复制
+                <Copy size={12} />
               </button>
               <button className="btn danger xs" onClick={onDeleteSelection} title="删除 (Delete)">
-                <Trash2 size={12} /> 删除
+                <Trash2 size={12} />
               </button>
             </div>
           </div>
+
+          {curGroupId && (
+            <button
+              className="btn ghost xs full"
+              style={{ marginBottom: 6 }}
+              onClick={onUngroupSelection}
+            >
+              <Ungroup size={12} /> 拆分所在组合 (Ctrl+Shift+G)
+            </button>
+          )}
 
           {canReorder && (
             <div className="btn-row" style={{ marginBottom: 8 }}>
@@ -718,6 +789,33 @@ export const Inspector: React.FC<InspectorProps> = ({
                     }, false)
                   }
                 />
+                <button
+                  className="btn ghost sm full"
+                  style={{ marginTop: 8 }}
+                  onClick={() =>
+                    onCommitFloor((f) => {
+                      const item = f.walls.find((x) => x.id === w.id);
+                      if (!item) return;
+                      if (item.curve) {
+                        item.curve = undefined;
+                      } else {
+                        const dx = item.x2 - item.x1;
+                        const dy = item.y2 - item.y1;
+                        const len = Math.max(1, Math.hypot(dx, dy));
+                        const bend = Math.min(80, Math.max(28, len * 0.25));
+                        item.curve = {
+                          cx: Math.round((item.x1 + item.x2) / 2 - (dy / len) * bend),
+                          cy: Math.round((item.y1 + item.y2) / 2 + (dx / len) * bend)
+                        };
+                      }
+                    })
+                  }
+                >
+                  {w.curve ? '拉直为直线墙' : '转为弧形弯墙（拖画布蓝点调弧度）'}
+                </button>
+                <p className="hint" style={{ marginTop: 6 }}>
+                  拖两端金点改起止点 · 拖中点蓝点弯曲弧度（门窗会自动沿弧线吸附）。
+                </p>
               </>
             );
           })()}
@@ -1249,6 +1347,14 @@ export const Inspector: React.FC<InspectorProps> = ({
               }
             />
             <span>显示罗盘玫瑰</span>
+          </label>
+          <label className="chk-row">
+            <input
+              type="checkbox"
+              checked={toolOpts.smartGuides}
+              onChange={(e) => onChangeToolOpts({ smartGuides: e.target.checked })}
+            />
+            <span>智能对齐参考线（拖动自动吸附边缘/中线）</span>
           </label>
         </section>
       )}

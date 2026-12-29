@@ -10,6 +10,7 @@ import { CutoutModal } from './components/CutoutModal';
 import { ScenarioImportModal } from './components/ScenarioImportModal';
 import { HelpModal } from './components/HelpModal';
 import { listSecretGroups, renderToPngDataUrl } from './engine/renderer';
+import { buildZipArchive, dataUrlToBytes, ZipEntry } from './engine/zip';
 import { preloadSprites } from './engine/sprites';
 import { CATALOG } from './model/catalog';
 import { ToolId } from './model/types';
@@ -51,7 +52,10 @@ export const App: React.FC = () => {
     commitFloor,
     deleteSelection,
     duplicateSelection,
-    reorderSelection
+    reorderSelection,
+    groupSelection,
+    ungroupSelection,
+    toggleLockSelection
   } = store;
 
   // Global keyboard shortcuts
@@ -75,6 +79,17 @@ export const App: React.FC = () => {
       if (ctrl && k === 'd') {
         e.preventDefault();
         duplicateSelection();
+        return;
+      }
+      if (ctrl && k === 'g') {
+        e.preventDefault();
+        if (e.shiftKey) ungroupSelection();
+        else groupSelection();
+        return;
+      }
+      if (ctrl && k === 'l') {
+        e.preventDefault();
+        toggleLockSelection();
         return;
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -129,6 +144,9 @@ export const App: React.FC = () => {
     undo,
     redo,
     duplicateSelection,
+    groupSelection,
+    ungroupSelection,
+    toggleLockSelection,
     deleteSelection,
     setAligningUnderlay,
     setTool,
@@ -171,6 +189,34 @@ export const App: React.FC = () => {
     notify('已一键导出双版本：PL纯净版.png + KP完整版.png');
   };
 
+  const handleExportAllFloorsZip = () => {
+    const entries: ZipEntry[] = [];
+    const safeProj = project.name.replace(/[\\/:*?"<>|]/g, '_') || 'COC-MAP';
+    for (const fl of project.floors) {
+      const safeFl = fl.name.replace(/[\\/:*?"<>|]/g, '_') || fl.id;
+      const plUrl = renderToPngDataUrl(project, fl, assets, {
+        scale: 2,
+        hideKpSecrets: true
+      });
+      const kpUrl = renderToPngDataUrl(project, fl, assets, {
+        scale: 2,
+        hideKpSecrets: false,
+        showKpSecretFrames: true
+      });
+      if (plUrl) entries.push({ name: `PL纯净版/${safeProj}-${safeFl}-PL纯净版.png`, data: dataUrlToBytes(plUrl) });
+      if (kpUrl) entries.push({ name: `KP完整版/${safeProj}-${safeFl}-KP完整版.png`, data: dataUrlToBytes(kpUrl) });
+    }
+    const zipBytes = buildZipArchive(entries);
+    const blob = new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeProj}-全部楼层双版本(${project.floors.length}层).zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    notify(`已一键打包导出全部 ${project.floors.length} 层双版本 PNG（共 ${entries.length} 张图）`);
+  };
+
   return (
     <div className={`studio ${presenting ? 'presenting' : ''}`}>
       <TopBar
@@ -199,6 +245,7 @@ export const App: React.FC = () => {
         onToggleLabels={() => commitProject((p) => { p.showLabels = !p.showLabels; }, false)}
         onExportPng={handleExportPng}
         onExportDualPng={handleExportDualPng}
+        onExportAllFloorsZip={handleExportAllFloorsZip}
         onOpenBridge={() => setBridgeOpen(true)}
         onTogglePresent={() => setPresenting((v) => !v)}
         onExportJson={() => store.exportProjectsJson(false)}
@@ -272,6 +319,9 @@ export const App: React.FC = () => {
             onDeleteSelection={deleteSelection}
             onDuplicateSelection={duplicateSelection}
             onReorderSelection={reorderSelection}
+            onGroupSelection={groupSelection}
+            onUngroupSelection={ungroupSelection}
+            onToggleLockSelection={toggleLockSelection}
             onImportUnderlay={(files) => void store.importAssetFiles(files, 'underlay')}
           />
         )}

@@ -24,13 +24,16 @@ import {
   saveProject
 } from '../storage/db';
 import { detectPluginHost, PluginHostInfo } from '../bridge/pluginHost';
+import { getEntityByRef, isEntityLocked } from '../engine/geometry';
 
 export interface ToolOptions {
   floorMaterial: FloorMaterial;
-  roomShape: 'rect' | 'poly';
+  roomShape: 'rect' | 'ellipse' | 'poly';
   roomAutoWalls: boolean;
   wallThickness: number;
   wallStyle: 'solid' | 'hatched' | 'dashed';
+  wallCurved: boolean;
+  smartGuides: boolean;
   openingKind: OpeningKind;
   openingWidth: number;
   symbolId: string;
@@ -68,6 +71,8 @@ export function useEditorStore() {
     roomAutoWalls: true,
     wallThickness: 12,
     wallStyle: 'hatched',
+    wallCurved: false,
+    smartGuides: true,
     openingKind: 'door',
     openingWidth: 54,
     symbolId: 'desk',
@@ -322,8 +327,14 @@ export function useEditorStore() {
 
   const deleteSelection = useCallback(() => {
     if (!selections.length) return;
+    const unlocked = selections.filter((ref) => !isEntityLocked(floor, ref));
+    if (!unlocked.length) {
+      notify('所选元素已锁定，请先解锁再删除 (Ctrl+L)', true);
+      return;
+    }
+    const skipped = selections.length - unlocked.length;
     const byType = new Map<string, Set<string>>();
-    for (const ref of selections) {
+    for (const ref of unlocked) {
       if (!byType.has(ref.type)) byType.set(ref.type, new Set());
       byType.get(ref.type)!.add(ref.id);
     }
@@ -342,7 +353,51 @@ export function useEditorStore() {
       f.labels = rm(f.labels, 'label');
     });
     setSelections([]);
-  }, [selections, commitFloor]);
+    if (skipped > 0) notify(`已删除 ${unlocked.length} 项（已跳过 ${skipped} 项锁定元素）`);
+  }, [selections, floor, commitFloor, notify]);
+
+  const groupSelection = useCallback(() => {
+    if (selections.length < 2) {
+      notify('请先框选或 Shift+点击选中至少 2 个元素再打组', true);
+      return;
+    }
+    const gid = uid('grp');
+    commitFloor((f) => {
+      for (const ref of selections) {
+        const ent = getEntityByRef(f, ref) as { groupId?: string } | null;
+        if (ent) ent.groupId = gid;
+      }
+    });
+    notify(`已将 ${selections.length} 个元素打为一组（点击任意成员即可整组选中）`);
+  }, [selections, commitFloor, notify]);
+
+  const ungroupSelection = useCallback(() => {
+    if (!selections.length) return;
+    let count = 0;
+    commitFloor((f) => {
+      for (const ref of selections) {
+        const ent = getEntityByRef(f, ref) as { groupId?: string } | null;
+        if (ent && ent.groupId) {
+          ent.groupId = undefined;
+          count++;
+        }
+      }
+    });
+    if (count > 0) notify(`已拆分 ${count} 个元素的组合`);
+  }, [selections, commitFloor, notify]);
+
+  const toggleLockSelection = useCallback(() => {
+    if (!selections.length) return;
+    const anyUnlocked = selections.some((ref) => !isEntityLocked(floor, ref));
+    const nextLocked = anyUnlocked;
+    commitFloor((f) => {
+      for (const ref of selections) {
+        const ent = getEntityByRef(f, ref) as { locked?: boolean } | null;
+        if (ent) ent.locked = nextLocked || undefined;
+      }
+    });
+    notify(nextLocked ? `🔒 已锁定 ${selections.length} 个元素（防止误拖/误删）` : `🔓 已解锁 ${selections.length} 个元素`);
+  }, [selections, floor, commitFloor, notify]);
 
   const duplicateSelection = useCallback(() => {
     if (!selections.length) return;
@@ -582,6 +637,9 @@ export function useEditorStore() {
     deleteSelection,
     duplicateSelection,
     reorderSelection,
+    groupSelection,
+    ungroupSelection,
+    toggleLockSelection,
     importAssetFiles,
     updateAsset,
     removeAsset,

@@ -64,12 +64,15 @@ export interface RoomRect {
   y: number;
   w: number;
   h: number;
+  shape?: 'rect' | 'poly' | 'ellipse';
   points?: Array<{ x: number; y: number }>; // optional polygon vertices for L-shaped / irregular rooms
   material: FloorMaterial;
   tint?: string;
   label?: string;
   autoWalls?: boolean;
   secretGroup?: string;
+  groupId?: string;
+  locked?: boolean;
 }
 
 export interface WallSegment {
@@ -78,9 +81,12 @@ export interface WallSegment {
   y1: number;
   x2: number;
   y2: number;
+  curve?: { cx: number; cy: number }; // optional quadratic Bezier control point for curved/arc walls
   thickness: number;
   style: 'solid' | 'hatched' | 'dashed';
   secretGroup?: string;
+  groupId?: string;
+  locked?: boolean;
 }
 
 export interface WallOpening {
@@ -94,6 +100,8 @@ export interface WallOpening {
   label?: string;
   kpNote?: string;
   secretGroup?: string;
+  groupId?: string;
+  locked?: boolean;
 }
 
 export interface MapObject {
@@ -115,6 +123,8 @@ export interface MapObject {
   syncPin?: boolean; // whether to sync as interactive pin to COC Tool
   pinKind?: 'prop' | 'clue' | 'loc';
   secretGroup?: string;
+  groupId?: string;
+  locked?: boolean;
 }
 
 export interface MapPath {
@@ -127,6 +137,8 @@ export interface MapPath {
   dashed?: boolean;
   smooth?: boolean;
   secretGroup?: string;
+  groupId?: string;
+  locked?: boolean;
 }
 
 export interface MapZone {
@@ -138,6 +150,8 @@ export interface MapZone {
   label?: string;
   smooth?: boolean;
   secretGroup?: string;
+  groupId?: string;
+  locked?: boolean;
 }
 
 export interface PointLight {
@@ -150,6 +164,8 @@ export interface PointLight {
   label?: string;
   syncPin?: boolean;
   secretGroup?: string;
+  groupId?: string;
+  locked?: boolean;
 }
 
 export interface TextLabel {
@@ -162,6 +178,8 @@ export interface TextLabel {
   style: 'room' | 'banner' | 'note' | 'kp_secret';
   rotation?: number;
   secretGroup?: string;
+  groupId?: string;
+  locked?: boolean;
 }
 
 export interface LightingConfig {

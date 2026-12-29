@@ -1,6 +1,6 @@
 {
   "name": "coc-map",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "CoC 7e 场景制图与大地图工坊 — 室内平面图 / 城镇大地图 / 原图二改 / COC小工具联动",
   "type": "module",
@@ -8,6 +8,7 @@
     "dev": "vite --port 5178",
     "build": "tsc --noEmit && vite build",
     "build:portable": "tsc --noEmit && node scripts/build-portable.mjs",
+    "build:plugin-zip": "node scripts/build-plugin-zip.mjs",
     "preview": "vite preview --port 4178",
     "test": "vitest run",
     "sync:tool": "node scripts/sync-to-coc-tool.mjs"

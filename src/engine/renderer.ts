@@ -12,7 +12,16 @@ import {
 import { THEMES, ThemePalette } from '../model/themes';
 import { getFloorPattern, getPaperGrainPattern, getWallHatchPattern } from './textures';
 import { drawSprite } from './sprites';
-import { objectCorners, Point, polygonCentroid, roomBounds, sampleSmoothPoints } from './geometry';
+import {
+  AlignmentGuide,
+  isEntityLocked,
+  objectCorners,
+  Point,
+  polygonCentroid,
+  roomBounds,
+  sampleSmoothPoints,
+  sampleWallPoints
+} from './geometry';
 
 export interface RenderContextOptions {
   project: MapProject;
@@ -28,8 +37,20 @@ export interface RenderContextOptions {
   secretFilter?: 'all' | 'public_only' | { onlyGroup: string };
   transparentBg?: boolean;
   marqueeRect?: { x: number; y: number; w: number; h: number } | null;
+  guides?: AlignmentGuide[];
   draftPreview?: {
-    kind: 'room' | 'room_poly' | 'wall' | 'path' | 'zone' | 'spoiler_mask' | 'opening' | 'object' | 'measure';
+    kind:
+      | 'room'
+      | 'room_ellipse'
+      | 'room_poly'
+      | 'wall'
+      | 'wall_curve'
+      | 'path'
+      | 'zone'
+      | 'spoiler_mask'
+      | 'opening'
+      | 'object'
+      | 'measure';
     points?: Point[];
     rect?: { x: number; y: number; w: number; h: number };
     opening?: WallOpening;
@@ -106,7 +127,9 @@ export function computeSecretGroupBounds(floor: MapFloor, groupName: string, can
   for (const w of floor.walls) {
     if ((w.secretGroup || '').trim() === groupName) {
       const pad = w.thickness / 2 + 4;
-      expand(Math.min(w.x1, w.x2) - pad, Math.min(w.y1, w.y2) - pad, Math.max(w.x1, w.x2) + pad, Math.max(w.y1, w.y2) + pad);
+      for (const pt of sampleWallPoints(w, w.curve ? 12 : 1)) {
+        expand(pt.x - pad, pt.y - pad, pt.x + pad, pt.y + pad);
+      }
     }
   }
   for (const op of floor.openings) {
@@ -496,6 +519,48 @@ function drawPaths(ctx: CanvasRenderingContext2D, paths: MapPath[], theme: Theme
 }
 
 function drawWall(ctx: CanvasRenderingContext2D, w: WallSegment, theme: ThemePalette, shadowStrength: number): void {
+  if (w.curve) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const traceCurve = () => {
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1);
+      ctx.quadraticCurveTo(w.curve!.cx, w.curve!.cy, w.x2, w.y2);
+    };
+    if (shadowStrength > 0) {
+      ctx.save();
+      ctx.shadowColor = theme.shadowColor;
+      ctx.shadowBlur = 10 * shadowStrength;
+      ctx.shadowOffsetX = 4 * shadowStrength;
+      ctx.shadowOffsetY = 4 * shadowStrength;
+      traceCurve();
+      ctx.strokeStyle = theme.wallStroke;
+      ctx.lineWidth = w.thickness + 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (w.style === 'dashed') ctx.setLineDash([10, 7]);
+    // Outer wall stroke border
+    traceCurve();
+    ctx.strokeStyle = theme.wallStroke;
+    ctx.lineWidth = w.thickness + 3;
+    ctx.stroke();
+    // Inner fill / hatch
+    traceCurve();
+    if (w.style === 'hatched') {
+      const hatch = getWallHatchPattern(ctx, theme.id);
+      ctx.strokeStyle = hatch || theme.wallFill;
+    } else {
+      ctx.strokeStyle = theme.wallFill;
+    }
+    ctx.lineWidth = Math.max(2, w.thickness - 1);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
   const dx = w.x2 - w.x1;
   const dy = w.y2 - w.y1;
   const len = Math.hypot(dx, dy);
@@ -774,6 +839,7 @@ export function renderMapScene(
     secretFilter,
     transparentBg,
     marqueeRect,
+    guides,
     draftPreview
   } = opts;
   const activeSelections: SelectionRef[] = selections && selections.length ? selections : selection ? [selection] : [];
@@ -832,7 +898,19 @@ export function renderMapScene(
       ctx.strokeStyle = theme.accentAlt;
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 4]);
-      ctx.strokeRect(r.x, r.y, r.w, r.h);
+      if (r.shape === 'ellipse') {
+        ctx.beginPath();
+        ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, Math.max(2, r.w / 2), Math.max(2, r.h / 2), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (r.points && r.points.length >= 3) {
+        ctx.beginPath();
+        ctx.moveTo(r.points[0].x, r.points[0].y);
+        for (let i = 1; i < r.points.length; i++) ctx.lineTo(r.points[i].x, r.points[i].y);
+        ctx.closePath();
+        ctx.stroke();
+      } else {
+        ctx.strokeRect(r.x, r.y, r.w, r.h);
+      }
     }
     for (const w of onionFloor.walls) {
       ctx.strokeStyle = theme.accentAlt;
@@ -840,7 +918,8 @@ export function renderMapScene(
       ctx.setLineDash([]);
       ctx.beginPath();
       ctx.moveTo(w.x1, w.y1);
-      ctx.lineTo(w.x2, w.y2);
+      if (w.curve) ctx.quadraticCurveTo(w.curve.cx, w.curve.cy, w.x2, w.y2);
+      else ctx.lineTo(w.x2, w.y2);
       ctx.stroke();
     }
     for (const o of onionFloor.objects) {
@@ -860,14 +939,27 @@ export function renderMapScene(
     drawZones(ctx, floor.zones.filter((z) => keep(z.secretGroup)), theme, project.showLabels);
   }
 
-  // 5. Indoor Rooms & Floor Textures (supports both Rectangles and L-shaped / Polygon rooms!)
+  // 5. Indoor Rooms & Floor Textures (supports Rectangles, Ellipses/Circles, and L-shaped / Polygon rooms!)
   if (floor.layers.rooms) {
     for (const r of floor.rooms) {
       if (!keep(r.secretGroup)) continue;
       ctx.save();
       const pat = getFloorPattern(ctx, theme.id, r.material);
       ctx.fillStyle = pat || theme.floors[r.material].base;
-      if (r.points && r.points.length >= 3) {
+      if (r.shape === 'ellipse') {
+        ctx.beginPath();
+        ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, Math.max(2, r.w / 2), Math.max(2, r.h / 2), 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (r.tint) {
+          ctx.fillStyle = r.tint;
+          ctx.globalAlpha = 0.28;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        ctx.strokeStyle = theme.borderInk;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else if (r.points && r.points.length >= 3) {
         ctx.beginPath();
         ctx.moveTo(r.points[0].x, r.points[0].y);
         for (let i = 1; i < r.points.length; i++) ctx.lineTo(r.points[i].x, r.points[i].y);
@@ -1170,6 +1262,26 @@ export function renderMapScene(
       drawSelectionOverlay(ctx, floor, selRef, showHandles);
     }
 
+    // Smart alignment guides while dragging
+    if (guides && guides.length) {
+      ctx.save();
+      ctx.strokeStyle = '#40dcff';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 4]);
+      for (const g of guides) {
+        ctx.beginPath();
+        if (g.axis === 'x') {
+          ctx.moveTo(g.pos, g.from);
+          ctx.lineTo(g.pos, g.to);
+        } else {
+          ctx.moveTo(g.from, g.pos);
+          ctx.lineTo(g.to, g.pos);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Marquee selection box
     if (marqueeRect) {
       ctx.save();
@@ -1197,13 +1309,15 @@ function drawSelectionOverlay(
   sel: SelectionRef,
   showHandles: boolean
 ): void {
+  const locked = isEntityLocked(floor, sel);
+  const effectiveHandles = showHandles && !locked;
   ctx.save();
-  ctx.strokeStyle = showHandles ? '#f0ca6b' : '#7fd4f5';
+  ctx.strokeStyle = locked ? '#e8796b' : showHandles ? '#f0ca6b' : '#7fd4f5';
   ctx.lineWidth = 2;
-  ctx.setLineDash([6, 4]);
+  ctx.setLineDash(locked ? [4, 3] : [6, 4]);
 
   const drawVertexHandles = (pts: Point[], closed: boolean) => {
-    if (!showHandles) return;
+    if (!effectiveHandles) return;
     ctx.setLineDash([]);
     // Midpoint "+" handles for inserting vertices
     const edgeCount = closed ? pts.length : pts.length - 1;
@@ -1236,7 +1350,19 @@ function drawSelectionOverlay(
   if (sel.type === 'room') {
     const r = floor.rooms.find((x) => x.id === sel.id);
     if (r) {
-      if (r.points && r.points.length >= 3) {
+      if (r.shape === 'ellipse') {
+        ctx.beginPath();
+        ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, Math.max(2, r.w / 2) + 2, Math.max(2, r.h / 2) + 2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        if (effectiveHandles) {
+          ctx.setLineDash([]);
+          for (const [hx, hy] of [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]) {
+            ctx.fillStyle = '#18121f';
+            ctx.fillRect(hx - 5, hy - 5, 10, 10);
+            ctx.strokeRect(hx - 5, hy - 5, 10, 10);
+          }
+        }
+      } else if (r.points && r.points.length >= 3) {
         ctx.beginPath();
         ctx.moveTo(r.points[0].x, r.points[0].y);
         for (let i = 1; i < r.points.length; i++) ctx.lineTo(r.points[i].x, r.points[i].y);
@@ -1245,7 +1371,7 @@ function drawSelectionOverlay(
         drawVertexHandles(r.points, true);
       } else {
         ctx.strokeRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
-        if (showHandles) {
+        if (effectiveHandles) {
           ctx.setLineDash([]);
           for (const [hx, hy] of [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]) {
             ctx.fillStyle = '#18121f';
@@ -1261,15 +1387,40 @@ function drawSelectionOverlay(
       ctx.setLineDash([]);
       ctx.beginPath();
       ctx.moveTo(w.x1, w.y1);
-      ctx.lineTo(w.x2, w.y2);
+      if (w.curve) ctx.quadraticCurveTo(w.curve.cx, w.curve.cy, w.x2, w.y2);
+      else ctx.lineTo(w.x2, w.y2);
       ctx.stroke();
-      if (showHandles) {
+      if (effectiveHandles) {
+        const cx = w.curve ? w.curve.cx : (w.x1 + w.x2) / 2;
+        const cy = w.curve ? w.curve.cy : (w.y1 + w.y2) / 2;
+        if (w.curve) {
+          ctx.strokeStyle = 'rgba(64, 220, 255, 0.55)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(w.x1, w.y1);
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(w.x2, w.y2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
         for (const [hx, hy] of [[w.x1, w.y1], [w.x2, w.y2]]) {
           ctx.fillStyle = '#f0ca6b';
+          ctx.strokeStyle = '#1b1405';
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.arc(hx, hy, 6, 0, Math.PI * 2);
           ctx.fill();
+          ctx.stroke();
         }
+        // Cyan bend/curve handle at curve control point (or straight midpoint)
+        ctx.fillStyle = '#40dcff';
+        ctx.strokeStyle = '#121820';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
     }
   } else if (sel.type === 'opening') {
@@ -1288,7 +1439,7 @@ function drawSelectionOverlay(
       for (let i = 1; i < 4; i++) ctx.lineTo(cs[i].x, cs[i].y);
       ctx.closePath();
       ctx.stroke();
-      if (showHandles) {
+      if (effectiveHandles) {
         ctx.setLineDash([]);
         for (const c of cs) {
           ctx.fillStyle = '#18121f';
@@ -1347,14 +1498,21 @@ function drawDraftPreview(
   project: MapProject
 ): void {
   ctx.save();
-  if (preview.kind === 'room' && preview.rect) {
+  if ((preview.kind === 'room' || preview.kind === 'room_ellipse') && preview.rect) {
     const { x, y, w, h } = preview.rect;
     ctx.fillStyle = 'rgba(200, 162, 75, 0.16)';
     ctx.strokeStyle = '#f0ca6b';
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 4]);
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeRect(x, y, w, h);
+    if (preview.kind === 'room_ellipse') {
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h / 2, Math.max(2, w / 2), Math.max(2, h / 2), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+    }
     ctx.setLineDash([]);
     const cols = (Math.abs(w) / project.gridSize).toFixed(1);
     const rows = (Math.abs(h) / project.gridSize).toFixed(1);
@@ -1365,6 +1523,21 @@ function drawDraftPreview(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(`${cols} × ${rows} 格`, x + w / 2, y + h / 2);
+  } else if (preview.kind === 'wall_curve' && preview.points && preview.points.length >= 2) {
+    ctx.strokeStyle = '#40dcff';
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.78;
+    ctx.beginPath();
+    if (preview.points.length === 2) {
+      ctx.moveTo(preview.points[0].x, preview.points[0].y);
+      ctx.lineTo(preview.points[1].x, preview.points[1].y);
+    } else {
+      const [p1, p2, ctrl] = preview.points;
+      ctx.moveTo(p1.x, p1.y);
+      ctx.quadraticCurveTo(ctrl.x, ctrl.y, p2.x, p2.y);
+    }
+    ctx.stroke();
   } else if ((preview.kind === 'wall' || preview.kind === 'path' || preview.kind === 'zone' || preview.kind === 'spoiler_mask' || preview.kind === 'room_poly') && preview.points && preview.points.length >= 2) {
     ctx.strokeStyle = preview.kind === 'spoiler_mask' ? '#e6786a' : '#f0ca6b';
     ctx.lineWidth = preview.kind === 'wall' ? 12 : 3;

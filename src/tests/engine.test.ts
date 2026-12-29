@@ -2,16 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { createSampleProjects } from '../model/samples';
 import {
   addWallsDeduplicated,
+  computeSmartGuides,
+  createEllipseWalls,
+  expandGroupSelections,
   hitTestFloor,
+  isEntityLocked,
   pointInRoom,
   roomBounds,
   sampleSmoothPoints,
+  sampleWallPoints,
   selectEntitiesInBox,
   snapOpeningToWalls,
   snapPoint,
   translateEntity
 } from '../engine/geometry';
-import { extractSyncablePins } from '../bridge/cocToolBridge';
+import { extractOverworldLandmarks, extractSyncablePins } from '../bridge/cocToolBridge';
+import { buildZipArchive } from '../engine/zip';
 import { getCatalogForMode } from '../model/catalog';
 import { computeSecretGroupBounds, listSecretGroups } from '../engine/renderer';
 import { cutoutPixels, detectBorderColor } from '../engine/cutout';
@@ -271,5 +277,120 @@ describe('COC-MAP 2.0 core engine', () => {
     expect(fl.paths.length).toBeGreaterThanOrEqual(2);
     const secClue = fl.objects.find((o) => o.label === '密室钥匙');
     expect(secClue?.secretGroup).toContain('密室钥匙');
+  });
+
+  it('supports circular/ellipse rooms, curved arc walls, and tangent door snapping along curves', () => {
+    const circleRoom: RoomRect = {
+      id: 'rm_tower',
+      x: 100,
+      y: 100,
+      w: 200,
+      h: 200,
+      shape: 'ellipse',
+      material: 'stone'
+    };
+    expect(pointInRoom({ x: 200, y: 200 }, circleRoom)).toBe(true);
+    expect(pointInRoom({ x: 295, y: 200 }, circleRoom)).toBe(true);
+    // Corner of bounding box is outside the inscribed circle!
+    expect(pointInRoom({ x: 105, y: 105 }, circleRoom)).toBe(false);
+
+    let seq = 0;
+    const arcWalls = createEllipseWalls(100, 100, 200, 200, 12, 'hatched', () => `aw_${seq++}`);
+    expect(arcWalls.length).toBe(8);
+    expect(arcWalls[0].curve).toBeDefined();
+
+    const sampled = sampleWallPoints(arcWalls[0], 16);
+    expect(sampled.length).toBe(17);
+
+    // Door placed near top of circular tower (200, 102) snaps cleanly to top arc with near-horizontal tangent
+    const snapped = snapOpeningToWalls({ x: 200, y: 103 }, arcWalls, 25);
+    expect(snapped.wallId).not.toBeNull();
+    expect(Math.abs(snapped.y - 100)).toBeLessThanOrEqual(4);
+
+    // Translating a curved wall shifts its control point too
+    const indoor = createSampleProjects().find((s) => s.mode === 'indoor')!;
+    const floor = indoor.floors[0];
+    const curved: WallSegment = {
+      id: 'w_arc_test',
+      x1: 100,
+      y1: 200,
+      x2: 300,
+      y2: 200,
+      curve: { cx: 200, cy: 120 },
+      thickness: 12,
+      style: 'solid'
+    };
+    floor.walls.push(curved);
+    // Hit test at apex of Bezier: t=0.5 -> y = 0.25*200 + 0.5*120 + 0.25*200 = 160
+    expect(hitTestFloor(floor, 200, 160)).toEqual({ type: 'wall', id: 'w_arc_test' });
+    translateEntity(floor, { type: 'wall', id: 'w_arc_test' }, 30, -10);
+    expect(curved.curve).toEqual({ cx: 230, cy: 110 });
+  });
+
+  it('handles entity grouping, lock checks, and smart alignment guide snapping', () => {
+    const indoor = createSampleProjects().find((s) => s.mode === 'indoor')!;
+    const floor = indoor.floors[0];
+    const [a, b] = floor.objects;
+    a.groupId = 'grp_study';
+    b.groupId = 'grp_study';
+    a.locked = true;
+
+    expect(isEntityLocked(floor, { type: 'object', id: a.id })).toBe(true);
+    expect(isEntityLocked(floor, { type: 'object', id: b.id })).toBe(false);
+
+    const expanded = expandGroupSelections(floor, [{ type: 'object', id: a.id }]);
+    expect(expanded.length).toBe(2);
+    expect(expanded.some((r) => r.id === b.id)).toBe(true);
+
+    // Smart guide aligns object b's center X to object a's center X on an isolated floor
+    const isolatedFloor = {
+      ...floor,
+      rooms: [],
+      walls: [],
+      openings: [],
+      lights: [],
+      labels: [],
+      paths: [],
+      zones: [],
+      objects: [
+        { ...a, id: 'iso_a', x: 400, y: 300, w: 60, h: 60, rotation: 0 },
+        { ...b, id: 'iso_b', x: 200, y: 500, w: 80, h: 40, rotation: 0 }
+      ]
+    };
+    const smart = computeSmartGuides(
+      isolatedFloor,
+      [{ type: 'object', id: 'iso_b' }],
+      203, // target cx = 403, within 8px of iso_a.x = 400
+      0,
+      indoor.width,
+      indoor.height,
+      8
+    );
+    expect(smart.snapDx).toBeCloseTo(200, 1);
+    expect(smart.guides.some((g) => g.axis === 'x' && Math.abs(g.pos - 400) < 0.5)).toBe(true);
+  });
+
+  it('extracts named overworld landmarks for reverse location-tree sync and builds valid ZIP archives', () => {
+    const overworld = createSampleProjects().find((s) => s.mode === 'overworld')!;
+    const landmarks = extractOverworldLandmarks(overworld, overworld.floors[0]);
+    expect(landmarks.length).toBeGreaterThanOrEqual(5);
+    const secretShrine = landmarks.find((l) => l.secretGroup === '深潜者暗礁神殿');
+    expect(secretShrine).toBeDefined();
+    expect(secretShrine?.revealed).toBe(false);
+
+    const zip = buildZipArchive([
+      { name: 'PL纯净版/1F.png', data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) },
+      { name: 'KP完整版/1F.png', data: new Uint8Array([1, 2, 3, 4]) }
+    ]);
+    // Local file header signature PK\x03\x04
+    expect(zip[0]).toBe(0x50);
+    expect(zip[1]).toBe(0x4b);
+    expect(zip[2]).toBe(0x03);
+    expect(zip[3]).toBe(0x04);
+    // End of central directory signature PK\x05\x06 at tail
+    expect(zip[zip.length - 22]).toBe(0x50);
+    expect(zip[zip.length - 21]).toBe(0x4b);
+    expect(zip[zip.length - 20]).toBe(0x05);
+    expect(zip[zip.length - 19]).toBe(0x06);
   });
 });

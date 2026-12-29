@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, RefreshCw, Send, X } from 'lucide-react';
 import { MapFloor, MapProject, StoredAsset } from '../model/types';
 import {
+  BatchFloorPayload,
   CocToolLocation,
   CocToolRoom,
+  extractOverworldLandmarks,
   extractSyncablePins,
   fetchCocToolLocations,
   fetchCocToolRooms,
@@ -48,12 +50,19 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
   const [syncPins, setSyncPins] = useState(true);
   const [replacePins, setReplacePins] = useState(false);
   const [hideKpSecrets, setHideKpSecrets] = useState(true);
+  const [pushAllFloors, setPushAllFloors] = useState(project.mode === 'indoor' && project.floors.length > 1);
+  const [syncLandmarksToTree, setSyncLandmarksToTree] = useState(project.mode === 'overworld');
   const [loading, setLoading] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [error, setError] = useState('');
 
   const syncablePins = useMemo(() => extractSyncablePins(project, floor), [project, floor]);
   const secretGroups = useMemo(() => listSecretGroups(floor), [floor]);
+  const landmarks = useMemo(
+    () => (project.mode === 'overworld' ? extractOverworldLandmarks(project, floor) : []),
+    [project, floor]
+  );
+  const isMultiFloor = project.mode === 'indoor' && project.floors.length > 1;
 
   const loadLocations = useCallback(
     async (url: string, roomName: string) => {
@@ -109,6 +118,41 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
     setPushing(true);
     setError('');
     try {
+      if (isMultiFloor && pushAllFloors) {
+        const batchFloors: BatchFloorPayload[] = project.floors.map((fl) => {
+          const dataUrl = renderToPngDataUrl(project, fl, assets, {
+            scale: 1,
+            hideKpSecrets
+          });
+          const secretAreas = hideKpSecrets ? renderSecretAreaPatches(project, fl, assets) : [];
+          const pins = syncPins ? extractSyncablePins(project, fl) : [];
+          return {
+            floorId: fl.id,
+            floorName: fl.name,
+            name: `${project.name} - ${fl.name}.png`,
+            w: project.width,
+            h: project.height,
+            data: dataUrl,
+            pins,
+            secretAreas,
+            isActive: fl.id === floor.id
+          };
+        });
+        const res = await pushMapToCocTool({
+          baseUrl,
+          room: selectedRoom || 'main',
+          locId: selectedLocId === '__current__' ? '' : selectedLocId,
+          name: project.name,
+          w: project.width,
+          h: project.height,
+          replacePins,
+          batchFloors
+        });
+        onSuccess(`已一键批量推送全部 ${batchFloors.length} 个楼层到小工具房间「${res.room}」（已自动挂载为同级子楼层）`);
+        onClose();
+        return;
+      }
+
       const dataUrl = renderToPngDataUrl(project, floor, assets, {
         scale: 1,
         hideKpSecrets
@@ -118,6 +162,7 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
         project.mode === 'indoor' && project.floors.length > 1
           ? `${project.name} - ${floor.name}.png`
           : `${project.name}.png`;
+      const childLocations = project.mode === 'overworld' && syncLandmarksToTree ? landmarks : [];
       const res = await pushMapToCocTool({
         baseUrl,
         room: selectedRoom || 'main',
@@ -128,11 +173,13 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
         dataUrl,
         pins: syncPins ? syncablePins : [],
         replacePins,
-        secretAreas
+        secretAreas,
+        childLocations
       });
       const extra: string[] = [];
       if (secretAreas.length) extra.push(`${secretAreas.length} 个密室开关`);
       if (syncPins && syncablePins.length) extra.push(`${syncablePins.length} 个互动标记`);
+      if (childLocations.length) extra.push(`${childLocations.length} 个下钻子地点`);
       onSuccess(
         `已推送到小工具房间「${res.room}」${extra.length ? `（含 ${extra.join('、')}）` : ''}`
       );
@@ -212,6 +259,45 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
           </div>
 
           <div className="sync-box">
+            {isMultiFloor && (
+              <label className="chk-row" style={{ marginBottom: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={pushAllFloors}
+                  onChange={(e) => setPushAllFloors(e.target.checked)}
+                />
+                <span>
+                  🏢 <b>批量推送全部 {project.floors.length} 个楼层</b>（自动在所选地点下建立 {project.floors.map((f) => f.name).join(' / ')} 子楼层，小工具内可直接切层）
+                </span>
+              </label>
+            )}
+
+            {project.mode === 'overworld' && landmarks.length > 0 && (
+              <>
+                <label className="chk-row" style={{ marginBottom: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={syncLandmarksToTree}
+                    onChange={(e) => setSyncLandmarksToTree(e.target.checked)}
+                  />
+                  <span>
+                    🌳 <b>反向同步大地图地标到小工具地点树</b>（识别到 <b>{landmarks.length}</b> 处具名建筑，自动建子地点并绑定点击下钻图钉）
+                  </span>
+                </label>
+                {syncLandmarksToTree && (
+                  <div className="pin-preview" style={{ marginBottom: 8 }}>
+                    {landmarks.slice(0, 12).map((lm) => (
+                      <span key={lm.id} className={`pin-chip ${!lm.revealed ? 'secret' : ''}`}>
+                        {!lm.revealed ? '🔒 ' : '📍 '}
+                        {lm.name}
+                      </span>
+                    ))}
+                    {landmarks.length > 12 && <span className="pin-chip">+{landmarks.length - 12} 更多…</span>}
+                  </div>
+                )}
+              </>
+            )}
+
             <label className="chk-row">
               <input
                 type="checkbox"
@@ -271,7 +357,8 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
         <div className="modal-foot">
           <button className="btn ghost" onClick={onClose}>取消</button>
           <button className="btn primary" onClick={handlePush} disabled={pushing || !!error}>
-            <Send size={14} /> {pushing ? '推送中…' : '推送底图与标记'}
+            <Send size={14} />{' '}
+            {pushing ? '推送中…' : isMultiFloor && pushAllFloors ? `批量推送全部 ${project.floors.length} 层` : '推送底图与标记'}
           </button>
         </div>
       </div>
