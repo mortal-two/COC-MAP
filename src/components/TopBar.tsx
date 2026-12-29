@@ -40,6 +40,7 @@ interface TopBarProps {
   onSelectFloor: (floorId: string) => void;
   onAddFloor: () => void;
   onDeleteFloor: (floorId: string) => void;
+  onRenameFloor: (floorId: string, name: string) => void;
   onToggleOnionSkin: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -76,6 +77,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSelectFloor,
   onAddFloor,
   onDeleteFloor,
+  onRenameFloor,
   onToggleOnionSkin,
   onUndo,
   onRedo,
@@ -218,7 +220,15 @@ export const TopBar: React.FC<TopBarProps> = ({
               const active = fl.id === project.activeFloorId;
               return (
                 <div key={fl.id} className={`ftab ${active ? 'active' : ''}`}>
-                  <button className="ftab-btn" onClick={() => onSelectFloor(fl.id)}>
+                  <button
+                    className="ftab-btn"
+                    title="点击切换楼层 · 双击重命名楼层"
+                    onClick={() => onSelectFloor(fl.id)}
+                    onDoubleClick={() => {
+                      const next = window.prompt('重命名楼层（如：2F 阁楼 / B1 地下室）', fl.name);
+                      if (next && next.trim()) onRenameFloor(fl.id, next.trim());
+                    }}
+                  >
                     {fl.name}
                   </button>
                   {project.floors.length > 1 && (

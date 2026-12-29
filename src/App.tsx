@@ -237,6 +237,7 @@ export const App: React.FC = () => {
         }}
         onAddFloor={() => store.addFloor()}
         onDeleteFloor={store.removeFloor}
+        onRenameFloor={store.renameFloor}
         onToggleOnionSkin={() => commitProject((p) => { p.onionSkin = !p.onionSkin; }, false)}
         onUndo={undo}
         onRedo={redo}

@@ -325,6 +325,19 @@ export function useEditorStore() {
     [commitProject]
   );
 
+  const renameFloor = useCallback(
+    (floorId: string, name: string) => {
+      const clean = name.trim();
+      if (!clean) return;
+      commitProject((draft) => {
+        const target = draft.floors.find((f) => f.id === floorId);
+        if (target) target.name = clean;
+      });
+      notify(`已将楼层重命名为「${clean}」`);
+    },
+    [commitProject, notify]
+  );
+
   const deleteSelection = useCallback(() => {
     if (!selections.length) return;
     const unlocked = selections.filter((ref) => !isEntityLocked(floor, ref));
@@ -634,6 +647,7 @@ export function useEditorStore() {
     removeProject,
     addFloor,
     removeFloor,
+    renameFloor,
     deleteSelection,
     duplicateSelection,
     reorderSelection,

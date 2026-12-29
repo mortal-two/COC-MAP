@@ -706,6 +706,18 @@ export const Inspector: React.FC<InspectorProps> = ({
             const r = entity as RoomRect;
             return (
               <>
+                <label>房间名称（同步小工具棋子吸附位置名）</label>
+                <input
+                  type="text"
+                  value={r.label || ''}
+                  placeholder="如：门厅 / 书房 / 祭坛室"
+                  onChange={(e) =>
+                    onCommitFloor((f) => {
+                      const item = f.rooms.find((x) => x.id === r.id);
+                      if (item) item.label = e.target.value;
+                    }, false)
+                  }
+                />
                 <label>地板材质</label>
                 <select
                   value={r.material}

@@ -17,6 +17,7 @@ import {
   isEntityLocked,
   objectCorners,
   Point,
+  pointInRoom,
   polygonCentroid,
   roomBounds,
   sampleSmoothPoints,
@@ -985,6 +986,30 @@ export function renderMapScene(
         ctx.strokeStyle = theme.borderInk;
         ctx.lineWidth = 1;
         ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      }
+      // Auto-render room.label when no explicit room-style TextLabel already sits inside this room
+      const rLabel = (r.label || '').trim();
+      if (rLabel && project.showLabels && floor.layers.labels) {
+        const hasManualLabel = floor.labels.some(
+          (lb) => lb.style === 'room' && pointInRoom({ x: lb.x, y: lb.y }, r, 6)
+        );
+        if (!hasManualLabel) {
+          const center =
+            r.points && r.points.length >= 3
+              ? polygonCentroid(r.points)
+              : { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+          ctx.font = '600 16px "Georgia", "Songti SC", "Microsoft YaHei", serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = theme.scenic ? '#fff8e2' : theme.labelInk;
+          if (theme.scenic) {
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = 'rgba(20, 14, 10, 0.9)';
+            ctx.lineWidth = 4;
+            ctx.strokeText(rLabel, center.x, center.y);
+          }
+          ctx.fillText(rLabel, center.x, center.y);
+        }
       }
       ctx.restore();
     }
