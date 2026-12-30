@@ -266,7 +266,7 @@ export function createSampleProjects(): MapProject[] {
     ],
     objects: [
       // Landmarks modeled after Image #1!
-      { id: 'ow_chapel', kind: 'symbol', symbolId: 'ow_church', x: 820, y: 92, w: 158, h: 156, rotation: 0, opacity: 1, label: '沉思礼拜堂', syncPin: true, pinKind: 'loc' },
+      { id: 'ow_chapel', kind: 'symbol', symbolId: 'ow_church', x: 820, y: 114, w: 158, h: 156, rotation: 0, opacity: 1, label: '沉思礼拜堂', syncPin: true, pinKind: 'loc' },
       { id: 'ow_mansion', kind: 'symbol', symbolId: 'ow_manor', x: 924, y: 252, w: 152, h: 138, rotation: 0, opacity: 1, label: '大宅', syncPin: true, pinKind: 'loc' },
       { id: 'ow_cafe', kind: 'symbol', symbolId: 'ow_cafe', x: 294, y: 364, w: 76, h: 128, rotation: 0, opacity: 1, label: '咖啡馆', syncPin: true, pinKind: 'loc' },
       { id: 'ow_press', kind: 'symbol', symbolId: 'ow_block', x: 626, y: 392, w: 96, h: 96, rotation: 0, opacity: 1, label: '环球报社', syncPin: true, pinKind: 'loc' },

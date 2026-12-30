@@ -149,7 +149,7 @@ export function extractSnapZones(project: MapProject, floor: MapFloor): SnapZone
     );
   }
 
-  // 2. Named terrain zones (ponds, forests, districts, cemeteries — skip spoiler masks)
+  // 2. Named terrain zones & invisible underlay snap_zones (ponds, forests, districts, cemeteries, module underlay snap zones — skip spoiler masks)
   for (const z of floor.zones) {
     if (z.kind === 'spoiler_mask' || !z.points.length) continue;
     const name = (z.label || '').trim();
@@ -161,7 +161,17 @@ export function extractSnapZones(project: MapProject, floor: MapFloor): SnapZone
       if (pt.x > maxX) maxX = pt.x;
       if (pt.y > maxY) maxY = pt.y;
     }
-    pushBox(`z_zn_${z.id}`, name, 'zone', 'rect', minX, minY, maxX - minX, maxY - minY, z.secretGroup);
+    pushBox(
+      `z_zn_${z.id}`,
+      name,
+      z.kind === 'snap_zone' ? 'room' : 'zone',
+      'rect',
+      minX,
+      minY,
+      maxX - minX,
+      maxY - minY,
+      z.secretGroup
+    );
   }
 
   // 3. Labeled objects (overworld buildings/landmarks + named indoor props/furniture)

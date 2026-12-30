@@ -218,14 +218,25 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         });
         onSelect({ type: 'path', id });
       } else if ((tool === 'zone' || tool === 'spoiler_mask') && pts.length >= 3) {
+        const zKind = tool === 'spoiler_mask' ? 'spoiler_mask' : toolOpts.zoneKind;
+        let zLabel: string | undefined;
+        if (zKind === 'snap_zone') {
+          const input = window.prompt('输入透明吸附定位区名称（推到小工具后棋子拖入即自动吸附并显示此位置）', '书房');
+          if (!input || !input.trim()) {
+            setPolyPoints([]);
+            return;
+          }
+          zLabel = input.trim();
+        }
         const id = uid('zn');
         onCommitFloor((f) => {
           f.zones.push({
             id,
-            kind: tool === 'spoiler_mask' ? 'spoiler_mask' : toolOpts.zoneKind,
+            kind: zKind,
             points: pts,
-            opacity: tool === 'spoiler_mask' ? 1 : 0.72,
-            smooth: tool === 'spoiler_mask' ? false : toolOpts.zoneSmooth
+            opacity: zKind === 'spoiler_mask' ? 1 : 0.72,
+            smooth: zKind === 'spoiler_mask' || zKind === 'snap_zone' ? false : toolOpts.zoneSmooth,
+            label: zLabel
           });
         });
         onSelect({ type: 'zone', id });

@@ -221,9 +221,48 @@ function drawGrid(ctx: CanvasRenderingContext2D, project: MapProject, theme: The
   ctx.restore();
 }
 
-function drawZones(ctx: CanvasRenderingContext2D, zones: MapZone[], theme: ThemePalette, showLabels: boolean): void {
+function drawZones(
+  ctx: CanvasRenderingContext2D,
+  zones: MapZone[],
+  theme: ThemePalette,
+  showLabels: boolean,
+  isExport?: boolean,
+  hideKpSecrets?: boolean
+): void {
   for (const z of zones) {
     if (z.points.length < 3) continue;
+    if (z.kind === 'snap_zone') {
+      if (isExport || hideKpSecrets) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(z.points[0].x, z.points[0].y);
+      for (let i = 1; i < z.points.length; i++) ctx.lineTo(z.points[i].x, z.points[i].y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(64, 220, 255, 0.12)';
+      ctx.fill();
+      ctx.strokeStyle = '#40dcff';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const c = polygonCentroid(z.points);
+      const tag = `🧲 ${z.label || '吸附定位区'}`;
+      ctx.font = '600 12px "Microsoft YaHei", sans-serif';
+      const tw = ctx.measureText(tag).width;
+      ctx.fillStyle = 'rgba(14, 22, 34, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(c.x - tw / 2 - 8, c.y - 11, tw + 16, 22, 5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(64, 220, 255, 0.8)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#9cf0ff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tag, c.x, c.y + 0.5);
+      ctx.restore();
+      continue;
+    }
     const pts = z.smooth ? sampleSmoothPoints(z.points, true, 3) : z.points;
     ctx.save();
     ctx.beginPath();
@@ -935,9 +974,9 @@ export function renderMapScene(
     ctx.restore();
   }
 
-  // 4. Zones (Overworld terrain / highlights / module spoiler masks)
+  // 4. Zones (Overworld terrain / highlights / module spoiler masks / invisible snap zones)
   if (floor.layers.zones) {
-    drawZones(ctx, floor.zones.filter((z) => keep(z.secretGroup)), theme, project.showLabels);
+    drawZones(ctx, floor.zones.filter((z) => keep(z.secretGroup)), theme, project.showLabels, isExport, hideKpSecrets);
   }
 
   // 5. Indoor Rooms & Floor Textures (supports Rectangles, Ellipses/Circles, and L-shaped / Polygon rooms!)

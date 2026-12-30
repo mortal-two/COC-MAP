@@ -1077,8 +1077,10 @@ select {
 .tool-hint-pill {
   position: absolute;
   bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 164px;
+  right: 16px;
+  width: fit-content;
+  margin: 0 auto;
   background: rgba(21, 16, 25, 0.9);
   border: 1px solid var(--line);
   color: var(--muted);
@@ -1087,7 +1089,7 @@ select {
   border-radius: 18px;
   pointer-events: none;
   white-space: nowrap;
-  max-width: calc(100% - 260px);
+  max-width: calc(100% - 180px);
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -310,7 +310,7 @@ export const Inspector: React.FC<InspectorProps> = ({
     if (tool === 'zone') {
       return (
         <section className="insp-sec highlight-sec">
-          <h3>画地形 / 区域</h3>
+          <h3>画地形 / 吸附定位区</h3>
           <select
             value={toolOpts.zoneKind}
             onChange={(e) => onChangeToolOpts({ zoneKind: e.target.value as ZoneKind })}
@@ -320,15 +320,22 @@ export const Inspector: React.FC<InspectorProps> = ({
             <option value="district">城建街区</option>
             <option value="cemetery">墓园 / 禁区</option>
             <option value="highlight">重点标注区</option>
+            <option value="snap_zone">🧲 透明吸附定位区（导出不可见，专供小工具吸附）</option>
           </select>
-          <label className="chk-row">
-            <input
-              type="checkbox"
-              checked={toolOpts.zoneSmooth}
-              onChange={(e) => onChangeToolOpts({ zoneSmooth: e.target.checked })}
-            />
-            <span>平滑曲线边界（适合池塘/自然地形）</span>
-          </label>
+          {toolOpts.zoneKind === 'snap_zone' ? (
+            <p className="hint" style={{ marginTop: 6 }}>
+              适合在导入的模组原图 / AI 底图上框出房间或地点；导出 PNG 时完全隐形，推到小工具后棋子靠近自动吸附并显示位置名。
+            </p>
+          ) : (
+            <label className="chk-row">
+              <input
+                type="checkbox"
+                checked={toolOpts.zoneSmooth}
+                onChange={(e) => onChangeToolOpts({ zoneSmooth: e.target.checked })}
+              />
+              <span>平滑曲线边界（适合池塘/自然地形）</span>
+            </label>
+          )}
         </section>
       );
     }
@@ -973,25 +980,34 @@ export const Inspector: React.FC<InspectorProps> = ({
 
           {selection.type === 'zone' && (() => {
             const z = entity as MapZone;
+            const isSnapZone = z.kind === 'snap_zone';
             return (
               <>
-                <label className="chk-row">
-                  <input
-                    type="checkbox"
-                    checked={!!z.smooth}
-                    onChange={(e) =>
-                      onCommitFloor((f) => {
-                        const item = f.zones.find((x) => x.id === z.id);
-                        if (item) item.smooth = e.target.checked;
-                      })
-                    }
-                  />
-                  <span>平滑曲线边界（适合池塘/自然地形）</span>
-                </label>
-                <label>区域名称</label>
+                {isSnapZone && (
+                  <p className="hint" style={{ marginBottom: 6, color: '#9cf0ff' }}>
+                    🧲 透明吸附定位区：导出 PNG 时不可见，推送到小工具后棋子拖入自动吸附并显示下方名称。
+                  </p>
+                )}
+                {!isSnapZone && (
+                  <label className="chk-row">
+                    <input
+                      type="checkbox"
+                      checked={!!z.smooth}
+                      onChange={(e) =>
+                        onCommitFloor((f) => {
+                          const item = f.zones.find((x) => x.id === z.id);
+                          if (item) item.smooth = e.target.checked;
+                        })
+                      }
+                    />
+                    <span>平滑曲线边界（适合池塘/自然地形）</span>
+                  </label>
+                )}
+                <label>{isSnapZone ? '定位区名称（棋子位置名）' : '区域名称'}</label>
                 <input
                   type="text"
                   value={z.label || ''}
+                  placeholder={isSnapZone ? '如：书房 / 地下室' : ''}
                   onChange={(e) =>
                     onCommitFloor((f) => {
                       const item = f.zones.find((x) => x.id === z.id);
@@ -999,20 +1015,24 @@ export const Inspector: React.FC<InspectorProps> = ({
                     }, false)
                   }
                 />
-                <label>透明度：{Math.round(z.opacity * 100)}%</label>
-                <input
-                  type="range"
-                  min={0.15}
-                  max={1}
-                  step={0.05}
-                  value={z.opacity}
-                  onChange={(e) =>
-                    onCommitFloor((f) => {
-                      const item = f.zones.find((x) => x.id === z.id);
-                      if (item) item.opacity = Number(e.target.value);
-                    }, false)
-                  }
-                />
+                {!isSnapZone && (
+                  <>
+                    <label>透明度：{Math.round(z.opacity * 100)}%</label>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={1}
+                      step={0.05}
+                      value={z.opacity}
+                      onChange={(e) =>
+                        onCommitFloor((f) => {
+                          const item = f.zones.find((x) => x.id === z.id);
+                          if (item) item.opacity = Number(e.target.value);
+                        }, false)
+                      }
+                    />
+                  </>
+                )}
                 <p className="hint" style={{ marginTop: 6 }}>
                   拖金色顶点改形状 · 点中点加拐点 · 右键顶点删除
                 </p>
@@ -1397,6 +1417,17 @@ export const Inspector: React.FC<InspectorProps> = ({
               <Eraser size={13} /> 遮剧透
             </button>
           </div>
+          <button
+            className={`btn sm full ${tool === 'zone' && toolOpts.zoneKind === 'snap_zone' ? 'primary' : 'ghost'}`}
+            style={{ marginTop: 6 }}
+            onClick={() => {
+              onChangeToolOpts({ zoneKind: 'snap_zone' });
+              onChangeTool('zone');
+            }}
+            title="在导入的模组原图上框出房间或地点，导出图片不可见，推给小工具后棋子靠近即自动吸附并显示位置"
+          >
+            🧲 画透明吸附定位区（供小工具棋子吸附）
+          </button>
 
           {floor.underlay && (
             <div className="sub-box">

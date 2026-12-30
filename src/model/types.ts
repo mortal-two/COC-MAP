@@ -32,7 +32,7 @@ export type OpeningKind =
 
 export type PathKind = 'road' | 'street' | 'dirt_road' | 'railway' | 'river' | 'route' | 'coast';
 
-export type ZoneKind = 'water' | 'forest' | 'district' | 'cemetery' | 'highlight' | 'spoiler_mask';
+export type ZoneKind = 'water' | 'forest' | 'district' | 'cemetery' | 'highlight' | 'spoiler_mask' | 'snap_zone';
 
 export type LayerKey = 'underlay' | 'zones' | 'rooms' | 'paths' | 'walls' | 'objects' | 'lights' | 'labels';
 

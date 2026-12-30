@@ -413,5 +413,23 @@ describe('COC-MAP 2.0 core engine', () => {
     const owZones = extractSnapZones(overworld, overworld.floors[0]);
     expect(owZones.some((z) => z.kind === 'landmark')).toBe(true);
     expect(owZones.some((z) => z.secretGroup === '深潜者暗礁神殿')).toBe(true);
+
+    // Module-underlay invisible snap_zone polygons also export as room-type snapZones
+    indoor.floors[0].zones.push({
+      id: 'zn_underlay_1',
+      kind: 'snap_zone',
+      label: '模组原图·阁楼暗室',
+      opacity: 0.5,
+      points: [
+        { x: 100, y: 100 },
+        { x: 300, y: 100 },
+        { x: 300, y: 260 },
+        { x: 100, y: 260 }
+      ]
+    });
+    const withUnderlaySnap = extractSnapZones(indoor, indoor.floors[0]);
+    const underlaySnap = withUnderlaySnap.find((z) => z.name === '模组原图·阁楼暗室');
+    expect(underlaySnap).toBeDefined();
+    expect(underlaySnap?.kind).toBe('room');
   });
 });
